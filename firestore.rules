@@ -1,0 +1,22 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Mỗi đợt kiểm kê có ID = SHA-256 của mã PIN (64 ký tự hex).
+    // Cấm list danh sách sessions nên chỉ ai biết đúng mã PIN mới truy cập được.
+    match /sessions/{sid} {
+      allow get, create, update: if request.auth != null && sid.matches('^[a-f0-9]{64}$');
+      allow list, delete: if false;
+
+      match /assets/{code} {
+        allow read, write: if request.auth != null && sid.matches('^[a-f0-9]{64}$');
+      }
+      match /photos/{code} {
+        allow read, write: if request.auth != null && sid.matches('^[a-f0-9]{64}$');
+      }
+      match /log/{id} {
+        allow read, create: if request.auth != null && sid.matches('^[a-f0-9]{64}$');
+        allow update, delete: if false;
+      }
+    }
+  }
+}

@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Kiểm Kê Tài Sản</title>
+  <meta name="description" content="Ứng dụng kiểm kê tài sản cuối năm - xác nhận, điều chuyển, bổ sung mã, quét QR/Barcode." />
+  <meta name="theme-color" content="#1d4ed8" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Kiểm Kê" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" defer></script>
+  <script src="firebase-config.js"></script>
+  <script src="app.js" defer></script>
+  <script type="module" src="cloud.js"></script>
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="logo">📦</div>
+        <div>
+          <div class="title" id="sessionTitle">Kiểm kê tài sản</div>
+          <div class="subtitle" id="inspectorLabel">—</div>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <div class="mini-progress" id="cloudBadge" title="Trạng thái đồng bộ" data-nav="settings">📱</div>
+        <div class="mini-progress" id="miniProgress" title="Tiến độ">0%</div>
+        <button class="icon-btn" data-action="toggle-theme" title="Đổi giao diện sáng/tối">🌓</button>
+      </div>
+    </header>
+
+    <main id="view" class="view"></main>
+
+    <nav class="bottomnav">
+      <button data-nav="dashboard" class="active"><span>📊</span><small>Tổng quan</small></button>
+      <button data-nav="inventory"><span>📋</span><small>Kiểm kê</small></button>
+      <button data-nav="scan" class="scan-btn"><span>📷</span><small>Quét mã</small></button>
+      <button data-nav="report"><span>📑</span><small>Báo cáo</small></button>
+      <button data-nav="settings"><span>⚙️</span><small>Cài đặt</small></button>
+    </nav>
+  </div>
+
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-action="close-modal"></div>
+    <div class="modal-sheet">
+      <div class="modal-handle"></div>
+      <div id="modalBody"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <div id="print-area"></div>
+  <input type="file" id="fileInput" class="hidden" />
+</body>
+</html>
