@@ -490,8 +490,11 @@ function viewInventory() {
   if (!ui.dept) {
     return `<h2>${isAdmin() ? 'Chọn bộ phận kiểm kê' : 'Danh sách được phân công'}</h2>
     ${depts.map(d => {
-      const ds = stats(deptAssets(d.id));
-      const inc = state.assets.filter(a => a.status === 'transfer' && a.toDept === d.id).length;
+      const dAssets = deptAssets(d.id);
+      const ds = stats(dAssets);
+      const outTargets = [...new Set(dAssets.filter(a => a.status === 'transfer' && a.toDept).map(a => deptName(a.toDept)))];
+      const incList = state.assets.filter(a => a.status === 'transfer' && a.toDept === d.id);
+      const inc = incList.length;
       const roleBadges = [canCheckDept(d.id) && !isAdmin() ? '<span class="badge role-checker">🔍 Kiểm</span>' : '', canVerifyDept(d.id) && !isAdmin() ? '<span class="badge role-verifier">✔️ Xác nhận</span>' : ''].filter(Boolean).join(' ');
       return `
       <div class="card dept-card" data-action="open-dept" data-id="${d.id}">
@@ -501,8 +504,11 @@ function viewInventory() {
           <span class="dstat ${ds.pending ? 'pending' : 'zero'}">⏳ ${ds.pending} chưa kiểm</span>
           <span class="dstat ${ds.vPending ? 'vpending' : 'zero'}">🕒 ${ds.vPending} chờ duyệt</span>
           <span class="dstat ${ds.vApproved ? 'approved' : 'zero'}">✔️ ${ds.vApproved} đã duyệt</span>
-          ${ds.vRejected ? `<span class="dstat rejected">↩️ ${ds.vRejected} kiểm lại</span>` : ''}
+          ${ds.transfer ? `<span class="dstat outgoing">📤 ${ds.transfer} chuyển đi${outTargets.length && outTargets.length <= 2 ? ' → ' + esc(outTargets.join(', ')) : ''}</span>` : ''}
           ${inc ? `<span class="dstat incoming">📥 ${inc} chuyển đến</span>` : ''}
+          ${ds.damaged ? `<span class="dstat damaged">⚠️ ${ds.damaged} hư hỏng</span>` : ''}
+          ${ds.missing ? `<span class="dstat rejected">❌ ${ds.missing} không thấy</span>` : ''}
+          ${ds.vRejected ? `<span class="dstat rejected">↩️ ${ds.vRejected} kiểm lại</span>` : ''}
         </div>
         <div class="muted" style="font-size:12px;margin-bottom:8px">${esc(teamSummary(d))}</div>
         ${statusBar(ds)}

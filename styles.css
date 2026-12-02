@@ -124,11 +124,15 @@ label.lbl { display: block; font-size: 13px; color: var(--muted); margin: 10px 0
 .dstat.approved { background: #dcfce7; color: #15803d; border-color: #86efac; }
 .dstat.rejected { background: #fee2e2; color: #b91c1c; border-color: #fca5a5; }
 .dstat.incoming { background: #f3e8ff; color: #7e22ce; border-color: #d8b4fe; }
+.dstat.outgoing { background: #e0f2fe; color: #0369a1; border-color: #7dd3fc; }
+.dstat.damaged { background: #ffedd5; color: #c2410c; border-color: #fdba74; }
 [data-theme="dark"] .dstat.pending { background: #78350f66; color: #fcd34d; border-color: #b45309; }
 [data-theme="dark"] .dstat.vpending { background: #1e3a8a66; color: #93c5fd; border-color: #2563eb; }
 [data-theme="dark"] .dstat.approved { background: #14532d66; color: #86efac; border-color: #16a34a; }
 [data-theme="dark"] .dstat.rejected { background: #7f1d1d66; color: #fca5a5; border-color: #dc2626; }
 [data-theme="dark"] .dstat.incoming { background: #581c8766; color: #d8b4fe; border-color: #9333ea; }
+[data-theme="dark"] .dstat.outgoing { background: #0c4a6e66; color: #7dd3fc; border-color: #0284c7; }
+[data-theme="dark"] .dstat.damaged { background: #7c2d1266; color: #fdba74; border-color: #ea580c; }
 
 /* Chips */
 .chips { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 4px; margin: 10px 0; }
