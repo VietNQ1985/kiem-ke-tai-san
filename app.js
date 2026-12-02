@@ -575,12 +575,20 @@ function assetRow(a) {
   } else if (a.verifyStatus === 'pending' && canVerifyAsset(a)) {
     quickBtn = `<button class="quick" data-action="quick-verify" data-code="${esc(a.code)}" title="Duyệt xác nhận nhanh" style="background:#d1fae5">✔️</button>`;
   }
-  return `<div class="asset" data-action="open-asset" data-code="${esc(a.code)}">
+  const rowCls = a.verifyStatus === 'rejected' ? 'is-rejected' : a.status === 'pending' ? 'need-check' : a.verifyStatus === 'approved' ? 'is-approved' : 'need-verify';
+  const hcDiff = a.codeHC && norm(a.codeHC) !== norm(a.code) ? `<span class="subcode-pill">HC: ${esc(a.codeHC)}</span>` : '';
+  const labTag = a.codeLab ? `<span class="subcode-pill">Lab: ${esc(a.codeLab)}</span>` : '';
+  return `<div class="asset ${rowCls}" data-action="open-asset" data-code="${esc(a.code)}">
     <div class="info">
-      <div class="code">${esc(a.code)}${a.codeLab ? ' · <span style="color:var(--muted)">' + esc(a.codeLab) + '</span>' : ''} ${a.isNew ? '<span class="badge new">MỚI</span>' : ''} ${(a.photo || a.hasPhoto) ? '📷' : ''}</div>
+      <div class="codes">
+        <span class="code-pill">${esc(a.code)}</span>
+        ${labTag}${hcDiff}
+        ${a.isNew ? '<span class="badge new">MỚI</span>' : ''}
+        ${(a.photo || a.hasPhoto) ? '<span>📷</span>' : ''}
+      </div>
       <div class="name">${esc(a.name)}</div>
       <div class="meta">${esc(sub)}</div>
-      <div class="row wrap" style="margin-top:4px;gap:4px">
+      <div class="row wrap" style="margin-top:5px;gap:4px">
         <span class="badge" style="background:${st.color}">${st.icon} ${st.label}</span>
         ${vs.label ? `<span class="badge ${vs.cls}">${vs.label}</span>` : ''}
       </div>
