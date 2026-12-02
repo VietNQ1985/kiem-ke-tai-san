@@ -112,6 +112,23 @@ label.lbl { display: block; font-size: 13px; color: var(--muted); margin: 10px 0
 .dept-card { cursor: pointer; transition: transform .1s; }
 .dept-card:active { transform: scale(.98); }
 .dept-card .name { font-weight: 700; font-size: 16px; }
+.dept-stats { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 6px; }
+.dstat {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 4px 9px; border-radius: 8px; font-size: 13px; font-weight: 700;
+  background: var(--bg); color: var(--text); border: 1px solid var(--border);
+}
+.dstat.zero { opacity: .55; font-weight: 500; }
+.dstat.pending { background: #fef3c7; color: #b45309; border-color: #fcd34d; }
+.dstat.vpending { background: #dbeafe; color: #1d4ed8; border-color: #93c5fd; }
+.dstat.approved { background: #dcfce7; color: #15803d; border-color: #86efac; }
+.dstat.rejected { background: #fee2e2; color: #b91c1c; border-color: #fca5a5; }
+.dstat.incoming { background: #f3e8ff; color: #7e22ce; border-color: #d8b4fe; }
+[data-theme="dark"] .dstat.pending { background: #78350f66; color: #fcd34d; border-color: #b45309; }
+[data-theme="dark"] .dstat.vpending { background: #1e3a8a66; color: #93c5fd; border-color: #2563eb; }
+[data-theme="dark"] .dstat.approved { background: #14532d66; color: #86efac; border-color: #16a34a; }
+[data-theme="dark"] .dstat.rejected { background: #7f1d1d66; color: #fca5a5; border-color: #dc2626; }
+[data-theme="dark"] .dstat.incoming { background: #581c8766; color: #d8b4fe; border-color: #9333ea; }
 
 /* Chips */
 .chips { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 4px; margin: 10px 0; }

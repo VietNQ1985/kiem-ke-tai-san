@@ -496,7 +496,14 @@ function viewInventory() {
       return `
       <div class="card dept-card" data-action="open-dept" data-id="${d.id}">
         <div class="row between"><span class="name">🏢 ${esc(d.name)} ${roleBadges}</span><span class="badge" style="background:${ds.vPct === 100 && ds.total ? 'var(--green)' : 'var(--primary)'}">${ds.pct}%</span></div>
-        <div class="muted" style="margin:4px 0">${ds.total} tài sản · ${ds.pending} chưa kiểm · ${ds.vPending} chờ duyệt · ${ds.vApproved} đã duyệt${inc ? ` · ${inc} chuyển đến` : ''}</div>
+        <div class="dept-stats">
+          <span class="dstat">📦 ${ds.total} tài sản</span>
+          <span class="dstat ${ds.pending ? 'pending' : 'zero'}">⏳ ${ds.pending} chưa kiểm</span>
+          <span class="dstat ${ds.vPending ? 'vpending' : 'zero'}">🕒 ${ds.vPending} chờ duyệt</span>
+          <span class="dstat ${ds.vApproved ? 'approved' : 'zero'}">✔️ ${ds.vApproved} đã duyệt</span>
+          ${ds.vRejected ? `<span class="dstat rejected">↩️ ${ds.vRejected} kiểm lại</span>` : ''}
+          ${inc ? `<span class="dstat incoming">📥 ${inc} chuyển đến</span>` : ''}
+        </div>
         <div class="muted" style="font-size:12px;margin-bottom:8px">${esc(teamSummary(d))}</div>
         ${statusBar(ds)}
       </div>`;
