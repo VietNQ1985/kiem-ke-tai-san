@@ -53,44 +53,27 @@ async function hashPass(salt, pass) {
 }
 
 function emptyState() {
+  const sc = window.SEED_CATALOG;
   const y = new Date().getFullYear();
-  return { version: 2, session: { name: `Kiểm kê tài sản cuối năm ${y}`, year: y, org: 'CÔNG TY ...' }, users: [], departments: [], assets: [], log: [], isSample: false, theme: 'light' };
+  return { version: 2, session: { name: sc ? sc.sessionName : `Kiểm kê tài sản cuối năm ${y}`, year: y, org: sc ? sc.org : 'CÔNG TY TNHH TENTAMUS VIỆT NAM' }, users: [], departments: [], assets: [], log: [], isSample: false, theme: 'light' };
 }
 
-function sampleData() {
-  const depts = [
-    { id: 'd1', name: 'Phòng Hành chính', checkers: [], verifiers: [] },
-    { id: 'd2', name: 'Phòng Kế toán', checkers: [], verifiers: [] },
-    { id: 'd3', name: 'Phòng Kỹ thuật', checkers: [], verifiers: [] },
-    { id: 'd4', name: 'Kho', checkers: [], verifiers: [] },
-  ];
-  const sample = [
-    ['TS-0001', 'Máy tính để bàn Dell OptiPlex', 'd1', 'Thiết bị CNTT', 'Bộ', 1, 15500000, 'Tầng 2 - P.201'],
-    ['TS-0002', 'Máy in Canon LBP 2900', 'd1', 'Thiết bị CNTT', 'Cái', 1, 3900000, 'Tầng 2 - P.201'],
-    ['TS-0003', 'Bàn làm việc gỗ 1m4', 'd1', 'Nội thất', 'Cái', 4, 2200000, 'Tầng 2 - P.201'],
-    ['TS-0004', 'Điều hoà Daikin 12000BTU', 'd1', 'Điện lạnh', 'Bộ', 1, 11000000, 'Tầng 2 - P.201'],
-    ['TS-0005', 'Laptop Lenovo ThinkPad E14', 'd2', 'Thiết bị CNTT', 'Cái', 1, 18900000, 'Tầng 3 - P.302'],
-    ['TS-0006', 'Két sắt Hoà Phát', 'd2', 'Nội thất', 'Cái', 1, 6500000, 'Tầng 3 - P.302'],
-    ['TS-0007', 'Máy đếm tiền Xiudun', 'd2', 'Thiết bị VP', 'Cái', 1, 4200000, 'Tầng 3 - P.302'],
-    ['TS-0008', 'Tủ hồ sơ sắt', 'd2', 'Nội thất', 'Cái', 3, 3100000, 'Tầng 3 - P.302'],
-    ['TS-0009', 'Máy hàn Jasic', 'd3', 'Máy móc', 'Cái', 2, 7800000, 'Xưởng A'],
-    ['TS-0010', 'Máy khoan Bosch', 'd3', 'Dụng cụ', 'Cái', 3, 2600000, 'Xưởng A'],
-    ['TS-0011', 'Đồng hồ vạn năng Fluke', 'd3', 'Dụng cụ', 'Cái', 2, 5400000, 'Xưởng A'],
-    ['TS-0012', 'Máy nén khí Puma', 'd3', 'Máy móc', 'Cái', 1, 14500000, 'Xưởng B'],
-    ['TS-0013', 'Xe nâng tay 2.5 tấn', 'd4', 'Thiết bị kho', 'Cái', 2, 6900000, 'Kho chính'],
-    ['TS-0014', 'Kệ sắt V lỗ 5 tầng', 'd4', 'Thiết bị kho', 'Bộ', 10, 1800000, 'Kho chính'],
-    ['TS-0015', 'Cân điện tử 300kg', 'd4', 'Thiết bị kho', 'Cái', 1, 4800000, 'Kho chính'],
-  ];
-  return {
-    departments: depts,
-    assets: sample.map(([code, name, dept, category, unit, qty, value, location]) => newAsset({ code, name, dept, category, unit, qty, value, location })),
-  };
+function catalogData() {
+  const sc = window.SEED_CATALOG;
+  if (!sc) return { departments: [], assets: [] };
+  const depts = sc.departments.map((name, i) => ({ id: 'bp_' + String(i + 1).padStart(2, '0'), name, checkers: [], verifiers: [] }));
+  const map = new Map(depts.map(d => [d.name, d.id]));
+  const assets = sc.assets.map(([code, codeHC, codeLab, name, category, qty, buyDate, deptCode]) =>
+    newAsset({ code, codeHC, codeLab, name, category, qty, buyDate, dept: map.get(deptCode) || '' })
+  );
+  return { departments: depts, assets };
 }
 
 function newAsset(o) {
   return {
-    code: String(o.code).trim(), name: o.name || '', dept: o.dept || '', category: o.category || '',
-    unit: o.unit || 'Cái', qty: Number(o.qty) || 1, value: Number(o.value) || 0, location: o.location || '',
+    code: String(o.code).trim(), codeHC: String(o.codeHC || '').trim(), codeLab: String(o.codeLab || '').trim(),
+    name: o.name || '', dept: o.dept || '', category: o.category || '',
+    unit: o.unit || 'Cái', qty: (o.qty === '' || o.qty == null) ? 1 : Number(o.qty), buyDate: String(o.buyDate || '').trim(), location: o.location || '',
     assignedTo: o.assignedTo || '',
     status: 'pending', actualQty: null, toDept: '', condition: '', note: o.note || '', photo: '', hasPhoto: false,
     checkedBy: '', checkedById: '', checkedAt: '',
@@ -129,7 +112,10 @@ const userById = id => state.users.find(u => u.id === id);
 const userName = id => userById(id)?.name || '';
 const deptById = id => state.departments.find(d => d.id === id);
 const deptName = id => deptById(id)?.name || '(Chưa xác định)';
-const findAsset = code => state.assets.find(a => norm(a.code) === norm(code));
+const findAsset = code => {
+  const n = norm(code);
+  return state.assets.find(a => norm(a.code) === n || (a.codeHC && norm(a.codeHC) === n) || (a.codeLab && norm(a.codeLab) === n));
+};
 
 function deptVisibleToUser(d) {
   const u = currentUser(); if (!u) return false;
@@ -345,7 +331,7 @@ function renderAuth() {
       <input id="setupUser" class="input" value="admin" autocapitalize="off" autocomplete="username" />
       <label class="lbl">Mật khẩu (≥ 4 ký tự) *</label>
       <input id="setupPass" class="input" type="password" autocomplete="new-password" />
-      <label class="switch" style="margin-top:12px"><input type="checkbox" id="setupSample" checked /><span>Tạo kèm dữ liệu mẫu (15 tài sản) để thử</span></label>
+      <label class="switch" style="margin-top:12px"><input type="checkbox" id="setupSample" checked /><span>Nạp sẵn danh mục TSCĐ Tentamus (258 tài sản, 31 bộ phận)</span></label>
       <button class="btn primary block" data-action="do-setup" style="margin-top:14px">🚀 Khởi tạo hệ thống</button>
     </div>`;
     return true;
@@ -378,10 +364,10 @@ async function doSetup() {
   state.session.org = org;
   state.users = [admin];
   if ($('#setupSample').checked) {
-    const sm = sampleData();
+    const sm = catalogData();
     state.departments = sm.departments;
     state.assets = sm.assets;
-    state.isSample = true;
+    state.isSample = false;
   }
   saveAuth({ userId: admin.id, username: admin.username, passHash });
   addLog(`Khởi tạo hệ thống (Admin: ${admin.name})`);
@@ -465,8 +451,8 @@ function viewDashboard() {
   const depts = visibleDepts();
   const ringColor = s.pct === 100 ? 'var(--green)' : 'var(--primary)';
   return `
-  ${isAdmin() && state.isSample ? `<div class="card" style="border-color:#f59e0b"><b>👋 Đang dùng dữ liệu mẫu.</b><div class="muted">Vào <b>Cài đặt</b> để tạo tài khoản nhân viên, phân công bộ phận và nhập Excel.</div>
-    <div class="row" style="margin-top:8px"><button class="btn sm primary" data-nav="settings">Đi tới Cài đặt</button></div></div>` : ''}
+  ${isAdmin() && window.SEED_CATALOG && state.assets.length < 200 ? `<div class="card" style="border-color:var(--primary)"><b>📥 Danh mục TSCĐ Tentamus (258 tài sản · 31 bộ phận) đã sẵn sàng!</b><div class="muted">Bấm nút bên dưới để nạp toàn bộ danh mục và bộ phận lên hệ thống (giữ nguyên tài khoản người dùng).</div>
+    <div class="row" style="margin-top:8px"><button class="btn sm primary" data-action="load-catalog">📥 Nạp danh mục Tentamus ngay</button></div></div>` : ''}
   <div class="grid-md-2">
     <div class="card">
       <h3>Tiến độ kiểm kê</h3>
@@ -493,15 +479,9 @@ function viewDashboard() {
       </div>`; }).join('') || '<div class="empty">Chưa được phân công bộ phận nào. Liên hệ Quản trị viên.</div>'}
     <div class="legend">${['confirmed', 'transfer', 'damaged', 'missing'].map(k => `<span><i class="dot" style="background:${STATUS[k].color}"></i>${STATUS[k].label}</span>`).join('')}</div>
   </div>
-  <div class="grid-md-2">
-    <div class="card">
-      <h3>💰 Giá trị</h3>
-      <dl class="kv"><dt>Tổng nguyên giá</dt><dd>${money(s.value)} đ</dd><dt>Không tìm thấy</dt><dd style="color:var(--red)">${money(s.missingValue)} đ</dd></dl>
-    </div>
-    <div class="card">
-      <h3>🕒 Hoạt động gần đây</h3>
-      ${state.log.slice(0, 8).map(l => `<div class="activity"><b>${esc(l.by)}</b> ${esc(l.text)}<div class="muted">${fmtTime(l.t)}</div></div>`).join('') || '<div class="muted">Chưa có hoạt động</div>'}
-    </div>
+  <div class="card">
+    <h3>🕒 Hoạt động gần đây</h3>
+    ${state.log.slice(0, 10).map(l => `<div class="activity"><b>${esc(l.by)}</b> ${esc(l.text)}<div class="muted">${fmtTime(l.t)}</div></div>`).join('') || '<div class="muted">Chưa có hoạt động</div>'}
   </div>`;
 }
 
@@ -571,7 +551,7 @@ function invListHTML() {
     if (ui.filter === 'v_rejected') return a.verifyStatus === 'rejected';
     return a.status === ui.filter;
   });
-  if (q) list = list.filter(a => norm(a.code + ' ' + a.name + ' ' + a.location + ' ' + a.category + ' ' + userName(a.assignedTo)).includes(q));
+  if (q) list = list.filter(a => norm(a.code + ' ' + (a.codeHC || '') + ' ' + (a.codeLab || '') + ' ' + a.name + ' ' + a.location + ' ' + a.category + ' ' + (a.buyDate || '') + ' ' + userName(a.assignedTo)).includes(q));
   const rank = a => a.verifyStatus === 'rejected' ? 0 : a.status === 'pending' ? 1 : a.verifyStatus === 'pending' ? 2 : 3;
   list.sort((a, b) => rank(a) - rank(b) || a.code.localeCompare(b.code));
   const more = q && !list.length && canCheckDept(ui.dept) ? `<div class="empty">Không tìm thấy "${esc(ui.q)}".<br><button class="btn sm primary" style="margin-top:8px" data-action="add-asset-q">＋ Bổ sung mã "${esc(ui.q)}"</button></div>` : '';
@@ -597,7 +577,7 @@ function assetRow(a) {
   }
   return `<div class="asset" data-action="open-asset" data-code="${esc(a.code)}">
     <div class="info">
-      <div class="code">${esc(a.code)} ${a.isNew ? '<span class="badge new">MỚI</span>' : ''} ${(a.photo || a.hasPhoto) ? '📷' : ''}</div>
+      <div class="code">${esc(a.code)}${a.codeLab ? ' · <span style="color:var(--muted)">' + esc(a.codeLab) + '</span>' : ''} ${a.isNew ? '<span class="badge new">MỚI</span>' : ''} ${(a.photo || a.hasPhoto) ? '📷' : ''}</div>
       <div class="name">${esc(a.name)}</div>
       <div class="meta">${esc(sub)}</div>
       <div class="row wrap" style="margin-top:4px;gap:4px">
@@ -704,7 +684,8 @@ function viewSettings() {
   </div>
   <div class="card">
     <h3>Nhập danh sách tài sản (Excel / CSV)</h3>
-    <p class="muted" style="margin-top:0">Cột: <b>Mã tài sản, Tên tài sản, Bộ phận, Loại, ĐVT, Số lượng, Nguyên giá, Vị trí</b>. Bộ phận chưa có sẽ tự tạo.</p>
+    <p class="muted" style="margin-top:0">Hỗ trợ trực tiếp file Báo cáo danh mục TSCĐ của công ty hoặc file Excel/CSV có cột: <b>Mã tài sản, Mã tài sản - HC, Mã tài sản - Lab, Tên tài sản, Loại tài sản, Số lượng, Ngày mua, Mã bộ phận</b>.</p>
+    ${window.SEED_CATALOG ? '<button class="btn block blue" data-action="load-catalog" style="margin-bottom:8px">📥 Nạp danh mục Tentamus (258 TSCĐ · 31 bộ phận)</button>' : ''}
     <button class="btn block" data-action="template">📄 Tải file Excel mẫu</button>
     <div class="grid2" style="margin-top:8px">
       <button class="btn primary" data-action="import-replace">📥 Nhập (thay thế)</button>
@@ -762,11 +743,13 @@ function openAsset(code) {
       <button class="btn sm ghost" data-action="close-modal">✕</button></div>
     <dl class="kv" style="margin:12px 0">
       <dt>Bộ phận</dt><dd>${esc(deptName(a.dept))}</dd>
+      ${a.codeHC ? `<dt>Mã TS - HC</dt><dd>${esc(a.codeHC)}</dd>` : ''}
+      ${a.codeLab ? `<dt>Mã TS - Lab</dt><dd>${esc(a.codeLab)}</dd>` : ''}
       ${a.assignedTo ? `<dt>Phân riêng cho</dt><dd>👤 ${esc(userName(a.assignedTo))}</dd>` : ''}
-      <dt>Loại</dt><dd>${esc(a.category) || '—'}</dd>
+      <dt>Loại TS</dt><dd>${esc(a.category) || '—'}</dd>
+      ${a.buyDate ? `<dt>Ngày mua</dt><dd>${esc(a.buyDate)}</dd>` : ''}
       <dt>Vị trí</dt><dd>${esc(a.location) || '—'}</dd>
       <dt>SL sổ sách</dt><dd>${a.qty} ${esc(a.unit)}</dd>
-      <dt>Nguyên giá</dt><dd>${money(a.value)} đ</dd>
     </dl>
     ${verifyBlock}
     ${canChk ? `
@@ -960,10 +943,12 @@ function openAddAsset(prefill = '', editCode = null) {
     <label class="lbl">Bộ phận *</label>
     <select id="fDept" class="input"><option value="">— Chọn —</option>${depts.map(d => `<option value="${d.id}" ${defDept === d.id ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select>
     <div class="grid2">
-      <div><label class="lbl">Loại</label><input id="fCat" class="input" list="catList" value="${esc(a?.category)}" /><datalist id="catList">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
+      <div><label class="lbl">Mã TS - HC</label><input id="fCodeHC" class="input" value="${esc(a?.codeHC)}" /></div>
+      <div><label class="lbl">Mã TS - Lab</label><input id="fCodeLab" class="input" value="${esc(a?.codeLab)}" /></div>
+      <div><label class="lbl">Loại tài sản</label><input id="fCat" class="input" list="catList" value="${esc(a?.category)}" /><datalist id="catList">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
       <div><label class="lbl">ĐVT</label><input id="fUnit" class="input" value="${esc(a?.unit || 'Cái')}" /></div>
       <div><label class="lbl">Số lượng</label><input id="fQty" class="input" type="number" inputmode="numeric" min="0" value="${a?.qty ?? 1}" /></div>
-      <div><label class="lbl">Nguyên giá (đ)</label><input id="fValue" class="input" type="number" inputmode="numeric" min="0" value="${a?.value || ''}" /></div>
+      <div><label class="lbl">Ngày mua</label><input id="fBuyDate" class="input" type="date" value="${esc(a?.buyDate)}" /></div>
     </div>
     <label class="lbl">Vị trí</label><input id="fLoc" class="input" value="${esc(a?.location)}" />
     <label class="lbl">Ghi chú</label><textarea id="fNote" class="input" rows="2">${esc(a?.note)}</textarea>
@@ -975,7 +960,7 @@ function openAddAsset(prefill = '', editCode = null) {
 function saveNewAsset(isEdit) {
   const code = $('#fCode').value.trim(), name = $('#fName').value.trim(), dept = $('#fDept').value;
   if (!code || !name || !dept) { toast('Vui lòng nhập Mã, Tên và Bộ phận'); return; }
-  const data = { name, dept, category: $('#fCat').value.trim(), unit: $('#fUnit').value.trim() || 'Cái', qty: Number($('#fQty').value) || 0, value: Number($('#fValue').value) || 0, location: $('#fLoc').value.trim(), note: $('#fNote').value.trim() };
+  const data = { codeHC: ($('#fCodeHC')?.value || '').trim(), codeLab: ($('#fCodeLab')?.value || '').trim(), name, dept, category: $('#fCat').value.trim(), unit: $('#fUnit').value.trim() || 'Cái', qty: $('#fQty').value === '' ? 1 : Number($('#fQty').value), buyDate: ($('#fBuyDate')?.value || '').trim(), location: $('#fLoc').value.trim(), note: $('#fNote').value.trim() };
   const u = currentUser();
   if (isEdit) {
     const a = findAsset(code); Object.assign(a, data);
@@ -1080,7 +1065,19 @@ function handleCode(code) {
 }
 
 /* ---------------- Excel import / export ---------------- */
-const COLS = { code: ['ma tai san', 'ma ts', 'ma', 'code', 'so the'], name: ['ten tai san', 'ten ts', 'ten', 'name'], dept: ['bo phan', 'phong ban', 'don vi su dung', 'phong', 'department'], category: ['loai', 'nhom', 'loai tai san', 'category'], unit: ['dvt', 'don vi tinh', 'don vi', 'unit'], qty: ['so luong', 'sl', 'qty'], value: ['nguyen gia', 'gia tri', 'gia', 'value'], location: ['vi tri', 'noi dat', 'location'], note: ['ghi chu', 'note'] };
+const COLS = {
+  code: ['ma tai san', 'ma ts', 'ma', 'code', 'so the'],
+  codeHC: ['ma tai san - hc', 'ma ts - hc', 'ma hc'],
+  codeLab: ['ma tai san - lab', 'ma ts - lab', 'ma lab'],
+  name: ['ten tai san', 'ten ts', 'ten', 'name'],
+  dept: ['ma bo phan', 'bo phan', 'phong ban', 'don vi su dung', 'phong', 'department'],
+  category: ['loai tai san', 'loai', 'nhom', 'category'],
+  unit: ['dvt', 'don vi tinh', 'don vi', 'unit'],
+  qty: ['so luong', 'sl', 'qty'],
+  buyDate: ['ngay mua', 'ngay ghi tang', 'buy date'],
+  location: ['vi tri', 'noi dat', 'location'],
+  note: ['ghi chu', 'note'],
+};
 
 function pickFile(accept, cb) {
   const inp = $('#fileInput'); inp.value = ''; inp.accept = accept;
@@ -1093,21 +1090,44 @@ function importExcel(replace) {
   pickFile('.xlsx,.xls,.csv', async f => {
     try {
       const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
-      const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
-      if (!rows.length) { toast('File không có dữ liệu'); return; }
-      const keys = Object.keys(rows[0]); const map = {};
-      for (const [field, aliases] of Object.entries(COLS)) { const k = keys.find(k => aliases.includes(norm(k))); if (k) map[field] = k; }
-      if (!map.code || !map.name) { alert('Không tìm thấy cột "Mã tài sản" và "Tên tài sản". Hãy dùng file mẫu.'); return; }
-      if (replace && !confirm(`Thay thế toàn bộ ${state.assets.length} tài sản hiện có bằng ${rows.length} dòng trong file?`)) return;
+      const raw = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' });
+      // Tự tìm dòng tiêu đề (hỗ trợ cả file báo cáo có tên công ty ở đầu)
+      let hdrIdx = raw.findIndex(r => Array.isArray(r) && r.some(c => COLS.code.includes(norm(c))) && r.some(c => COLS.name.includes(norm(c))));
+      if (hdrIdx < 0) { alert('Không tìm thấy cột "Mã tài sản" và "Tên tài sản". Hãy dùng file mẫu.'); return; }
+      const headers = raw[hdrIdx].map(c => String(c || '').trim());
+      const map = {};
+      for (const [field, aliases] of Object.entries(COLS)) {
+        const idx = headers.findIndex(h => aliases.includes(norm(h)));
+        if (idx >= 0) map[field] = idx;
+      }
+      const dataRows = raw.slice(hdrIdx + 1).filter(r => {
+        const code = String(r[map.code] ?? '').trim();
+        const name = String(r[map.name] ?? '').trim();
+        return code && norm(name) !== 'tong cong';
+      });
+      if (!dataRows.length) { toast('File không có dữ liệu tài sản'); return; }
+      if (replace && !confirm(`Thay thế toàn bộ ${state.assets.length} tài sản hiện có bằng ${dataRows.length} dòng trong file?`)) return;
       if (replace) { state.assets = []; state.departments = []; }
       let added = 0, skipped = 0;
-      rows.forEach(r => {
-        const code = String(r[map.code]).trim(); if (!code) return;
+      dataRows.forEach(r => {
+        const code = String(r[map.code]).trim();
         if (findAsset(code)) { skipped++; return; }
-        const dn = String(map.dept ? r[map.dept] : '').trim() || 'Chưa phân bộ phận';
+        const dn = String(map.dept != null ? r[map.dept] : '').trim() || 'Chưa phân bộ phận';
         let d = state.departments.find(x => norm(x.name) === norm(dn));
         if (!d) { d = { id: uid(), name: dn, checkers: [], verifiers: [] }; state.departments.push(d); }
-        state.assets.push(newAsset({ code, name: r[map.name], dept: d.id, category: r[map.category], unit: r[map.unit], qty: r[map.qty], value: String(r[map.value] || 0).replace(/[^\d.-]/g, ''), location: r[map.location], note: r[map.note] }));
+        let hc = map.codeHC != null ? String(r[map.codeHC] ?? '').trim() : '';
+        if (hc === '.') hc = '';
+        state.assets.push(newAsset({
+          code, codeHC: hc,
+          codeLab: map.codeLab != null ? String(r[map.codeLab] ?? '').trim() : '',
+          name: String(r[map.name] ?? '').trim(), dept: d.id,
+          category: map.category != null ? String(r[map.category] ?? '').trim() : '',
+          unit: map.unit != null ? String(r[map.unit] ?? '').trim() || 'Cái' : 'Cái',
+          qty: map.qty != null ? r[map.qty] : 1,
+          buyDate: map.buyDate != null ? String(r[map.buyDate] ?? '').trim() : '',
+          location: map.location != null ? String(r[map.location] ?? '').trim() : '',
+          note: map.note != null ? String(r[map.note] ?? '').trim() : '',
+        }));
         added++;
       });
       state.isSample = false; ui.dept = null;
@@ -1120,22 +1140,22 @@ function importExcel(replace) {
 function downloadTemplate() {
   if (!window.XLSX) { toast('Chưa tải được thư viện Excel'); return; }
   const data = [
-    { 'Mã tài sản': 'TS-0001', 'Tên tài sản': 'Máy tính Dell', 'Bộ phận': 'Phòng Hành chính', 'Loại': 'Thiết bị CNTT', 'ĐVT': 'Bộ', 'Số lượng': 1, 'Nguyên giá': 15000000, 'Vị trí': 'P.201', 'Ghi chú': '' },
-    { 'Mã tài sản': 'TS-0002', 'Tên tài sản': 'Bàn làm việc', 'Bộ phận': 'Phòng Kế toán', 'Loại': 'Nội thất', 'ĐVT': 'Cái', 'Số lượng': 2, 'Nguyên giá': 2000000, 'Vị trí': 'P.302', 'Ghi chú': '' },
+    { 'Mã tài sản': 'AL.2507.001', 'Mã tài sản - HC': 'AL.2507.001', 'Mã tài sản - Lab': 'HC/EQ/ISO01.09', 'Tên tài sản': 'Máy nghiền bi', 'Loại tài sản': 'TSCD01', 'Số lượng': 1, 'Ngày mua': '2025-07-04', 'Mã bộ phận': 'SG-LSG-DV', 'Vị trí': '', 'Ghi chú': '' },
   ];
   const wb = XLSX.utils.book_new(); const ws = XLSX.utils.json_to_sheet(data);
-  ws['!cols'] = [12, 30, 22, 16, 8, 10, 14, 14, 20].map(w => ({ wch: w }));
-  XLSX.utils.book_append_sheet(wb, ws, 'DanhSachTaiSan');
-  XLSX.writeFile(wb, 'mau_danh_sach_tai_san.xlsx');
+  ws['!cols'] = [16, 16, 18, 32, 12, 10, 12, 16, 14, 20].map(w => ({ wch: w }));
+  XLSX.utils.book_append_sheet(wb, ws, 'DanhMucTSCD');
+  XLSX.writeFile(wb, 'mau_danh_muc_tai_san.xlsx');
 }
 
 function exportExcel() {
   if (!window.XLSX) { toast('Chưa tải được thư viện Excel'); return; }
   const row = (a, i) => ({
-    'STT': i + 1, 'Mã tài sản': a.code, 'Tên tài sản': a.name, 'Bộ phận': deptName(a.dept),
-    'Phân riêng': userName(a.assignedTo), 'Loại': a.category, 'ĐVT': a.unit,
+    'STT': i + 1, 'Mã tài sản': a.code, 'Mã TS - HC': a.codeHC || '', 'Mã TS - Lab': a.codeLab || '',
+    'Tên tài sản': a.name, 'Mã bộ phận': deptName(a.dept),
+    'Phân riêng': userName(a.assignedTo), 'Loại tài sản': a.category, 'ĐVT': a.unit,
     'SL sổ sách': a.qty, 'SL thực tế': a.actualQty ?? '', 'Chênh lệch': a.actualQty != null ? a.actualQty - a.qty : '',
-    'Nguyên giá': a.value, 'Thành tiền': a.value * a.qty, 'Vị trí': a.location,
+    'Ngày mua': a.buyDate || '', 'Vị trí': a.location,
     'Kết quả': STATUS[a.status].label, 'Chuyển đến': a.status === 'transfer' ? deptName(a.toDept) : '',
     'Hiện trạng': a.condition, 'Ghi chú': a.note, 'Bổ sung mới': a.isNew ? 'Có' : '',
     'Người kiểm': a.checkedBy, 'Giờ kiểm': fmtTime(a.checkedAt),
@@ -1145,13 +1165,13 @@ function exportExcel() {
   const wb = XLSX.utils.book_new();
   const add = (name, list) => {
     const ws = XLSX.utils.json_to_sheet(list.length ? list : [{ 'Thông báo': 'Không có dữ liệu' }]);
-    if (list.length) ws['!cols'] = Object.keys(list[0]).map(k => ({ wch: Math.max(8, Math.min(30, k.length + 4, ...list.map(r => String(r[k] ?? '').length + 2))) }));
+    if (list.length) ws['!cols'] = Object.keys(list[0]).map(k => ({ wch: Math.max(8, Math.min(32, k.length + 4, ...list.map(r => String(r[k] ?? '').length + 2))) }));
     XLSX.utils.book_append_sheet(wb, ws, name);
   };
   const depts = visibleDepts();
-  const summary = depts.map(d => { const s = stats(deptAssets(d.id)); return { 'Bộ phận': d.name, 'Người kiểm': (d.checkers || []).map(userName).join(', '), 'Người xác nhận': (d.verifiers || []).map(userName).join(', '), 'Tổng': s.total, 'Đã kiểm': s.done, 'Chờ duyệt': s.vPending, 'Đã duyệt': s.vApproved, 'Xác nhận': s.confirmed, 'Điều chuyển': s.transfer, 'Hư hỏng': s.damaged, 'Không tìm thấy': s.missing, 'Bổ sung mới': s.isNew, 'Tổng nguyên giá': s.value, 'Giá trị thiếu': s.missingValue }; });
+  const summary = depts.map(d => { const s = stats(deptAssets(d.id)); return { 'Mã bộ phận': d.name, 'Người kiểm': (d.checkers || []).map(userName).join(', '), 'Người xác nhận': (d.verifiers || []).map(userName).join(', '), 'Tổng': s.total, 'Đã kiểm': s.done, 'Chờ duyệt': s.vPending, 'Đã duyệt': s.vApproved, 'Xác nhận': s.confirmed, 'Điều chuyển': s.transfer, 'Hư hỏng': s.damaged, 'Không tìm thấy': s.missing, 'Bổ sung mới': s.isNew }; });
   const t = stats(visibleAssets());
-  summary.push({ 'Bộ phận': 'TỔNG CỘNG', 'Người kiểm': '', 'Người xác nhận': '', 'Tổng': t.total, 'Đã kiểm': t.done, 'Chờ duyệt': t.vPending, 'Đã duyệt': t.vApproved, 'Xác nhận': t.confirmed, 'Điều chuyển': t.transfer, 'Hư hỏng': t.damaged, 'Không tìm thấy': t.missing, 'Bổ sung mới': t.isNew, 'Tổng nguyên giá': t.value, 'Giá trị thiếu': t.missingValue });
+  summary.push({ 'Mã bộ phận': 'TỔNG CỘNG', 'Người kiểm': '', 'Người xác nhận': '', 'Tổng': t.total, 'Đã kiểm': t.done, 'Chờ duyệt': t.vPending, 'Đã duyệt': t.vApproved, 'Xác nhận': t.confirmed, 'Điều chuyển': t.transfer, 'Hư hỏng': t.damaged, 'Không tìm thấy': t.missing, 'Bổ sung mới': t.isNew });
   const sorted = [...visibleAssets()].sort((a, b) => deptName(a.dept).localeCompare(deptName(b.dept)) || a.code.localeCompare(b.code));
   add('Tổng hợp', summary);
   add('Chi tiết', sorted.map(row));
@@ -1210,8 +1230,8 @@ function printDept(ids) {
       <div style="display:flex;justify-content:space-between"><div><b>${esc(state.session.org)}</b><br>Bộ phận: ${esc(d.name)}</div><div class="p-center"><b>CỘNG HOÀ XÃ HỘI CHỦ NGHĨA VIỆT NAM</b><br><u>Độc lập - Tự do - Hạnh phúc</u></div></div>
       <h2 class="p-center" style="margin:18px 0 4px">BIÊN BẢN KIỂM KÊ TÀI SẢN</h2>
       <div class="p-center"><i>${esc(state.session.name)} — Ngày ${today.getDate()} tháng ${today.getMonth() + 1} năm ${today.getFullYear()}</i></div>
-      <table class="p-table"><thead><tr><th>STT</th><th>Mã TS</th><th>Tên tài sản</th><th>ĐVT</th><th>SL sổ</th><th>SL thực</th><th>Kết quả</th><th>Người kiểm</th><th>Người xác nhận</th><th>Ghi chú</th></tr></thead>
-      <tbody>${list.map((a, i) => `<tr><td style="text-align:center">${i + 1}</td><td>${esc(a.code)}${a.isNew ? ' (mới)' : ''}</td><td>${esc(a.name)}</td><td>${esc(a.unit)}</td><td style="text-align:center">${a.qty}</td><td style="text-align:center">${a.actualQty ?? ''}</td><td>${STATUS[a.status].label}${a.status === 'transfer' ? ' → ' + esc(deptName(a.toDept)) : ''}</td><td>${esc(a.checkedBy)}</td><td>${a.verifyStatus === 'approved' ? esc(a.verifiedBy) : a.verifyStatus === 'pending' ? 'Chờ duyệt' : ''}</td><td>${esc([a.condition, a.note].filter(Boolean).join('; '))}</td></tr>`).join('')}</tbody></table>
+      <table class="p-table"><thead><tr><th>STT</th><th>Mã TS</th><th>Mã Lab</th><th>Tên tài sản</th><th>SL sổ</th><th>SL thực</th><th>Kết quả</th><th>Người kiểm</th><th>Người xác nhận</th><th>Ghi chú</th></tr></thead>
+      <tbody>${list.map((a, i) => `<tr><td style="text-align:center">${i + 1}</td><td>${esc(a.code)}${a.isNew ? ' (mới)' : ''}</td><td>${esc(a.codeLab)}</td><td>${esc(a.name)}</td><td style="text-align:center">${a.qty}</td><td style="text-align:center">${a.actualQty ?? ''}</td><td>${STATUS[a.status].label}${a.status === 'transfer' ? ' → ' + esc(deptName(a.toDept)) : ''}</td><td>${esc(a.checkedBy)}</td><td>${a.verifyStatus === 'approved' ? esc(a.verifiedBy) : a.verifyStatus === 'pending' ? 'Chờ duyệt' : ''}</td><td>${esc([a.condition, a.note].filter(Boolean).join('; '))}</td></tr>`).join('')}</tbody></table>
       <p>Tổng: <b>${s.total}</b> — Đã kiểm: ${s.done} (Đã duyệt: <b>${s.vApproved}</b>, Chờ duyệt: ${s.vPending}) — Xác nhận: ${s.confirmed}; Điều chuyển: ${s.transfer}; Hư hỏng: ${s.damaged}; Không tìm thấy: ${s.missing}; Bổ sung mới: ${s.isNew}.</p>
       <div class="p-sign">
         <div><b>Trưởng bộ phận</b><br><i>(Ký, ghi rõ họ tên)</i></div>
@@ -1331,6 +1351,18 @@ document.addEventListener('click', async e => {
     case 'template': downloadTemplate(); break;
     case 'import-replace': importExcel(true); break;
     case 'import-append': importExcel(false); break;
+    case 'load-catalog': {
+      if (!isAdmin() || !window.SEED_CATALOG) return;
+      if (!confirm(`Nạp toàn bộ danh mục ${window.SEED_CATALOG.org} (${window.SEED_CATALOG.assets.length} TSCĐ và ${window.SEED_CATALOG.departments.length} bộ phận)?\nTài khoản người dùng vẫn được giữ nguyên.`)) return;
+      const sm = catalogData();
+      state.session.org = window.SEED_CATALOG.org;
+      state.session.name = window.SEED_CATALOG.sessionName;
+      state.departments = sm.departments;
+      state.assets = sm.assets;
+      state.isSample = false; ui.dept = null;
+      addLog(`Nạp danh mục Tentamus (${sm.assets.length} TSCĐ, ${sm.departments.length} bộ phận)`);
+      save(); render(); toast(`📥 Đã nạp ${sm.assets.length} tài sản và ${sm.departments.length} bộ phận!`, 4000); break;
+    }
     case 'save-session':
       state.session.org = $('#setOrg').value.trim(); state.session.name = $('#setName').value.trim() || 'Kiểm kê tài sản';
       save(); render(); toast('Đã lưu'); break;

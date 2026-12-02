@@ -1,7 +1,7 @@
 // Service worker: cache app + thư viện CDN để chạy offline
-const CACHE = 'kiemke-v4';
+const CACHE = 'kiemke-v5';
 const ASSETS = [
-  './', './index.html', './styles.css', './firebase-config.js', './app.js', './cloud.js', './manifest.json', './icon.svg', './icon-192.png', './icon-512.png',
+  './', './index.html', './styles.css', './firebase-config.js', './seed-data.js', './app.js', './cloud.js', './manifest.json', './icon.svg', './icon-192.png', './icon-512.png',
   'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js',
   'https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js',
   'https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js',
