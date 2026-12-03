@@ -11,17 +11,27 @@ const LS_KEY = 'kiemke_tai_san_v2';
 const AUTH_KEY = 'kiemke_auth_v2';
 
 const STATUS = {
-  pending:   { label: 'Chưa kiểm',      color: '#94a3b8', icon: '⏳' },
-  confirmed: { label: 'Xác nhận',       color: '#16a34a', icon: '✅' },
-  transfer:  { label: 'Điều chuyển',    color: '#2563eb', icon: '🔁' },
-  damaged:   { label: 'Hư hỏng',        color: '#f59e0b', icon: '⚠️' },
-  missing:   { label: 'Không tìm thấy', color: '#dc2626', icon: '❌' },
+  pending:           { label: 'Chưa kiểm',         color: '#94a3b8', icon: '⏳' },
+  confirmed:         { label: 'Xác nhận',          color: '#16a34a', icon: '✅' },
+  transfer:          { label: 'Điều chuyển',       color: '#2563eb', icon: '🔁' },
+  damaged_repair:    { label: 'HH chờ sửa chữa',   color: '#d97706', icon: '🔧' },
+  damaged_liquidate: { label: 'HH chờ thanh lý',   color: '#ea580c', icon: '⚠️' },
+  damaged_disposed:  { label: 'HH đã thanh lý',    color: '#57534e', icon: '🗑️' },
+  missing:           { label: 'Không tìm thấy',    color: '#dc2626', icon: '❌' },
 };
+const DAMAGED_KEYS = ['damaged_repair', 'damaged_liquidate', 'damaged_disposed'];
 const VSTATUS = {
   '':         { label: '',              cls: '' },
   pending:    { label: '🕒 Chờ duyệt',   cls: 'v-pending' },
   approved:   { label: '✔️ Đã duyệt',    cls: 'v-approved' },
   rejected:   { label: '↩️ Kiểm lại',    cls: 'v-rejected' },
+};
+const RSTATUS = {
+  '':         { label: '',                      cls: '' },
+  pending:    { label: '📥 Chờ bên nhận XN',     cls: 'v-pending' },
+  checked:    { label: '🕒 Bên nhận chờ duyệt',  cls: 'v-pending' },
+  approved:   { label: '✔️ Bên nhận đã duyệt',   cls: 'v-approved' },
+  rejected:   { label: '❌ Bên nhận từ chối',    cls: 'v-rejected' },
 };
 const ROLES = {
   admin:    { label: 'Quản trị',          cls: 'role-admin' },
@@ -29,12 +39,12 @@ const ROLES = {
   verifier: { label: 'Người xác nhận',    cls: 'role-verifier' },
   both:     { label: 'Kiểm & Xác nhận',   cls: 'role-both' },
 };
-const CONDITIONS = ['Tốt', 'Bình thường', 'Cũ / xuống cấp', 'Cần sửa chữa', 'Đề nghị thanh lý'];
+const CONDITIONS = ['Tốt', 'Bình thường', 'Cũ / xuống cấp', 'HH chờ sửa chữa', 'HH chờ thanh lý', 'HH đã thanh lý'];
 
 /* ---------------- State ---------------- */
 let state = loadLocal() || emptyState();
 let authSession = loadAuth();
-const ui = { view: 'dashboard', dept: null, filter: 'all', q: '', autoConfirm: true, scanner: null, scanBusy: false, onlyMine: false };
+const ui = { view: 'dashboard', dept: null, filter: 'all', q: '', autoConfirm: true, scanner: null, scanBusy: false, reportTab: 'summary' };
 let deferredInstall = null;
 
 function uid() { return Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4); }
@@ -69,17 +79,28 @@ function catalogData() {
   return { departments: depts, assets };
 }
 
-function newAsset(o) {
+function normalizeAsset(a) {
+  const st = a.status === 'damaged' ? 'damaged_repair' : (STATUS[a.status] ? a.status : 'pending');
+  const rs = st === 'transfer' ? (a.receiveStatus || 'pending') : '';
   return {
+    verifyStatus: '', verifiedBy: '', verifiedById: '', verifiedAt: '', verifyNote: '',
+    receiveStatus: rs, receivedBy: '', receivedById: '', receivedAt: '',
+    receiveApprovedBy: '', receiveApprovedById: '', receiveApprovedAt: '', receiveNote: '',
+    assignedTo: '', checkedById: '', sourceCode: '',
+    ...a, status: st, receiveStatus: rs,
+  };
+}
+
+function newAsset(o) {
+  return normalizeAsset({
     code: String(o.code).trim(), codeHC: String(o.codeHC || '').trim(), codeLab: String(o.codeLab || '').trim(),
     name: o.name || '', dept: o.dept || '', category: o.category || '',
     unit: o.unit || 'Cái', qty: (o.qty === '' || o.qty == null) ? 1 : Number(o.qty), buyDate: String(o.buyDate || '').trim(), location: o.location || '',
-    assignedTo: o.assignedTo || '',
+    assignedTo: o.assignedTo || '', sourceCode: o.sourceCode || '',
     status: 'pending', actualQty: null, toDept: '', condition: '', note: o.note || '', photo: '', hasPhoto: false,
     checkedBy: '', checkedById: '', checkedAt: '',
-    verifyStatus: '', verifiedBy: '', verifiedById: '', verifiedAt: '', verifyNote: '',
     isNew: !!o.isNew, createdAt: now(), history: [],
-  };
+  });
 }
 
 function loadLocal() {
@@ -88,7 +109,7 @@ function loadLocal() {
     if (!s) return null;
     s.users = s.users || [];
     s.departments = (s.departments || []).map(d => ({ checkers: [], verifiers: [], ...d }));
-    s.assets = (s.assets || []).map(a => ({ verifyStatus: '', verifiedBy: '', verifiedById: '', verifiedAt: '', verifyNote: '', assignedTo: '', checkedById: '', ...a }));
+    s.assets = (s.assets || []).map(normalizeAsset);
     s.log = (s.log || []).map(l => ({ id: l.id || uid(), ...l }));
     return s;
   } catch { return null; }
@@ -128,7 +149,7 @@ function visibleAssets() {
   const u = currentUser(); if (!u) return [];
   if (u.role === 'admin') return state.assets;
   const ids = new Set(visibleDepts().map(d => d.id));
-  return state.assets.filter(a => ids.has(a.dept) || a.assignedTo === u.id);
+  return state.assets.filter(a => ids.has(a.dept) || (a.status === 'transfer' && ids.has(a.toDept)) || a.assignedTo === u.id);
 }
 function canCheckDept(deptId) {
   const u = currentUser(); if (!u) return false;
@@ -155,9 +176,22 @@ function canVerifyAsset(a) {
   const u = currentUser(); if (!u || a.status === 'pending') return false;
   if (u.role === 'admin') return true;
   if (!['verifier', 'both'].includes(u.role)) return false;
-  if (a.checkedById && a.checkedById === u.id) return false; // Không tự duyệt mã chính mình kiểm
+  if (a.checkedById && a.checkedById === u.id) return false;
   return canVerifyDept(a.dept);
 }
+function canReceiveCheck(a) {
+  if (a.status !== 'transfer' || !a.toDept) return false;
+  return canCheckDept(a.toDept);
+}
+function canReceiveApprove(a) {
+  const u = currentUser();
+  if (!u || a.status !== 'transfer' || !a.toDept || a.receiveStatus !== 'checked') return false;
+  if (u.role === 'admin') return true;
+  if (a.receivedById && a.receivedById === u.id) return false;
+  return canVerifyDept(a.toDept);
+}
+const isTransferComplete = a => a.status === 'transfer' && a.verifyStatus === 'approved' && a.receiveStatus === 'approved';
+const isAssetFullyApproved = a => a.status === 'transfer' ? isTransferComplete(a) : a.verifyStatus === 'approved';
 
 function addLog(text, code) {
   const u = currentUser();
@@ -167,14 +201,15 @@ function addLog(text, code) {
 
 /* ---------------- Statistics ---------------- */
 function stats(list) {
-  const s = { total: list.length, pending: 0, confirmed: 0, transfer: 0, damaged: 0, missing: 0, isNew: 0, value: 0, missingValue: 0, vPending: 0, vApproved: 0, vRejected: 0 };
+  const s = { total: list.length, pending: 0, confirmed: 0, transfer: 0, transferDone: 0, damaged_repair: 0, damaged_liquidate: 0, damaged_disposed: 0, damaged: 0, missing: 0, isNew: 0, vPending: 0, vApproved: 0, vRejected: 0 };
   list.forEach(a => {
-    s[a.status]++; if (a.isNew) s.isNew++;
+    const st = STATUS[a.status] ? a.status : 'pending';
+    s[st]++; if (DAMAGED_KEYS.includes(st)) s.damaged++;
+    if (a.isNew) s.isNew++;
+    if (a.status === 'transfer' && isTransferComplete(a)) s.transferDone++;
     if (a.verifyStatus === 'pending') s.vPending++;
-    if (a.verifyStatus === 'approved') s.vApproved++;
-    if (a.verifyStatus === 'rejected') s.vRejected++;
-    const v = (a.value || 0) * (a.qty || 1); s.value += v;
-    if (a.status === 'missing') s.missingValue += v;
+    if (isAssetFullyApproved(a)) s.vApproved++;
+    if (a.verifyStatus === 'rejected' || a.receiveStatus === 'rejected') s.vRejected++;
   });
   s.done = s.total - s.pending;
   s.pct = s.total ? Math.round(s.done / s.total * 100) : 0;
@@ -241,7 +276,7 @@ function cloudConnect() {
         const k = window.Cloud.key(d.code);
         cloud.assetHash.set(k, stable(d));
         const local = old.get(d.code);
-        const a = { verifyStatus: '', verifiedBy: '', verifiedById: '', verifiedAt: '', verifyNote: '', assignedTo: '', checkedById: '', ...d, photo: d.hasPhoto && local && local.photo ? local.photo : '' };
+        const a = normalizeAsset({ ...d, photo: d.hasPhoto && local && local.photo ? local.photo : '' });
         if (a.photo && !cloud.photoSynced.has(k)) cloud.photoSynced.set(k, photoSig(a.photo));
         if (d.hasPhoto && !cloud.photoSynced.has(k)) cloud.photoSynced.set(k, 'remote');
         if (!d.hasPhoto) cloud.photoSynced.delete(k);
@@ -433,7 +468,7 @@ function go(view) { ui.view = view; render(); window.scrollTo(0, 0); }
 /* ---------------- Views ---------------- */
 function statusBar(s) {
   if (!s.total) return '<div class="bar"></div>';
-  return `<div class="bar">${['confirmed', 'transfer', 'damaged', 'missing'].map(k => `<i style="width:${s[k] / s.total * 100}%;background:${STATUS[k].color}"></i>`).join('')}</div>`;
+  return `<div class="bar">${['confirmed', 'transfer', 'damaged_repair', 'damaged_liquidate', 'damaged_disposed', 'missing'].map(k => `<i style="width:${(s[k] || 0) / s.total * 100}%;background:${STATUS[k].color}"></i>`).join('')}</div>`;
 }
 
 function teamSummary(d) {
@@ -477,7 +512,7 @@ function viewDashboard() {
         <div class="muted" style="font-size:12px;margin:2px 0 4px">${esc(teamSummary(d))}</div>
         ${statusBar(ds)}
       </div>`; }).join('') || '<div class="empty">Chưa được phân công bộ phận nào. Liên hệ Quản trị viên.</div>'}
-    <div class="legend">${['confirmed', 'transfer', 'damaged', 'missing'].map(k => `<span><i class="dot" style="background:${STATUS[k].color}"></i>${STATUS[k].label}</span>`).join('')}</div>
+    <div class="legend">${['confirmed', 'transfer', 'damaged_repair', 'damaged_liquidate', 'damaged_disposed', 'missing'].map(k => `<span><i class="dot" style="background:${STATUS[k].color}"></i>${STATUS[k].label}</span>`).join('')}</div>
   </div>
   <div class="card">
     <h3>🕒 Hoạt động gần đây</h3>
@@ -495,6 +530,7 @@ function viewInventory() {
       const outTargets = [...new Set(dAssets.filter(a => a.status === 'transfer' && a.toDept).map(a => deptName(a.toDept)))];
       const incList = state.assets.filter(a => a.status === 'transfer' && a.toDept === d.id);
       const inc = incList.length;
+      const incNeed = incList.filter(a => a.receiveStatus !== 'approved').length;
       const roleBadges = [canCheckDept(d.id) && !isAdmin() ? '<span class="badge role-checker">🔍 Kiểm</span>' : '', canVerifyDept(d.id) && !isAdmin() ? '<span class="badge role-verifier">✔️ Xác nhận</span>' : ''].filter(Boolean).join(' ');
       return `
       <div class="card dept-card" data-action="open-dept" data-id="${d.id}">
@@ -504,9 +540,11 @@ function viewInventory() {
           <span class="dstat ${ds.pending ? 'pending' : 'zero'}">⏳ ${ds.pending} chưa kiểm</span>
           <span class="dstat ${ds.vPending ? 'vpending' : 'zero'}">🕒 ${ds.vPending} chờ duyệt</span>
           <span class="dstat ${ds.vApproved ? 'approved' : 'zero'}">✔️ ${ds.vApproved} đã duyệt</span>
-          ${ds.transfer ? `<span class="dstat outgoing">📤 ${ds.transfer} chuyển đi${outTargets.length && outTargets.length <= 2 ? ' → ' + esc(outTargets.join(', ')) : ''}</span>` : ''}
-          ${inc ? `<span class="dstat incoming">📥 ${inc} chuyển đến</span>` : ''}
-          ${ds.damaged ? `<span class="dstat damaged">⚠️ ${ds.damaged} hư hỏng</span>` : ''}
+          ${ds.transfer ? `<span class="dstat outgoing">📤 ${ds.transfer} chuyển đi (${ds.transferDone}/${ds.transfer} xong)${outTargets.length && outTargets.length <= 2 ? ' → ' + esc(outTargets.join(', ')) : ''}</span>` : ''}
+          ${inc ? `<span class="dstat incoming">📥 ${inc} chuyển đến${incNeed ? ` (${incNeed} chờ XN/duyệt)` : ' ✓'}</span>` : ''}
+          ${ds.damaged_repair ? `<span class="dstat damaged">🔧 ${ds.damaged_repair} chờ sửa</span>` : ''}
+          ${ds.damaged_liquidate ? `<span class="dstat damaged">⚠️ ${ds.damaged_liquidate} chờ TL</span>` : ''}
+          ${ds.damaged_disposed ? `<span class="dstat disposed">🗑️ ${ds.damaged_disposed} đã TL</span>` : ''}
           ${ds.missing ? `<span class="dstat rejected">❌ ${ds.missing} không thấy</span>` : ''}
           ${ds.vRejected ? `<span class="dstat rejected">↩️ ${ds.vRejected} kiểm lại</span>` : ''}
         </div>
@@ -514,7 +552,7 @@ function viewInventory() {
         ${statusBar(ds)}
       </div>`;
     }).join('') || '<div class="empty">Chưa có bộ phận nào được phân công cho bạn.</div>'}
-    ${isAdmin() || depts.some(d => canCheckDept(d.id)) ? '<button class="fab" data-action="add-asset">＋ Bổ sung mã</button>' : ''}`;
+    ${isAdmin() || depts.some(d => canCheckDept(d.id)) ? `<div class="fab-group"><button class="fab-item fab-old" data-action="pick-old-asset">📂 Lấy từ mã cũ</button><button class="fab-item fab-new" data-action="add-asset">＋ Bổ sung mã</button></div>` : ''}`;
   }
   const d = deptById(ui.dept);
   if (!d || !deptVisibleToUser(d)) { ui.dept = null; return viewInventory(); }
@@ -530,7 +568,7 @@ function viewInventory() {
     ['v_pending', '🕒 Chờ duyệt', ds.vPending],
     ['v_approved', '✔️ Đã duyệt', ds.vApproved],
     ['v_rejected', '↩️ Kiểm lại', ds.vRejected],
-    ...['confirmed', 'transfer', 'damaged', 'missing'].map(k => [k, STATUS[k].icon + ' ' + STATUS[k].label, ds[k]]),
+    ...['confirmed', 'transfer', 'damaged_repair', 'damaged_liquidate', 'damaged_disposed', 'missing'].map(k => [k, STATUS[k].icon + ' ' + STATUS[k].label, ds[k]]),
     ['new', '🆕 Bổ sung', ds.isNew],
   ];
   return `
@@ -547,11 +585,11 @@ function viewInventory() {
   </div>
   <div class="chips">${chips.map(([k, l, n]) => `<button class="chip ${ui.filter === k ? 'active' : ''}" data-action="filter" data-f="${k}">${l} (${n})</button>`).join('')}</div>
   <div class="card list" id="assetList">${invListHTML()}</div>
-  ${incoming.length ? `<h3 style="margin-top:16px">📥 Chuyển đến bộ phận này (${incoming.length})</h3><div class="card list">${incoming.map(assetRow).join('')}</div>` : ''}
+  ${incoming.length ? `<h3 style="margin-top:16px">📥 Chuyển đến bộ phận này (${incoming.length})</h3><p class="muted" style="margin:-6px 0 8px">Bộ phận nhận cần <b>xác nhận đã nhận</b> và <b>duyệt nhận</b> thì điều chuyển mới hoàn tất.</p><div class="card list">${incoming.map(assetRow).join('')}</div>` : ''}
   ${canChk && ds.pending ? `<button class="btn block" data-action="confirm-all" style="margin-top:4px">✅ Kiểm xác nhận tất cả ${ds.pending} mã còn lại</button>` : ''}
   ${canVer && verifyPendingList.length ? `<button class="btn block green" data-action="verify-all" style="margin-top:8px">✔️ Duyệt xác nhận tất cả ${verifyPendingList.length} mã chờ duyệt</button>` : ''}
   <button class="btn block" data-action="print-dept" data-id="${d.id}" style="margin-top:8px">🖨️ In biên bản bộ phận</button>
-  ${canChk ? '<button class="fab" data-action="add-asset">＋ Bổ sung mã</button>' : ''}`;
+  ${canChk ? `<div class="fab-group"><button class="fab-item fab-old" data-action="pick-old-asset">📂 Lấy từ mã cũ</button><button class="fab-item fab-new" data-action="add-asset">＋ Bổ sung mã</button></div>` : ''}`;
 }
 
 function invListHTML() {
@@ -572,23 +610,35 @@ function invListHTML() {
 }
 
 function assetRow(a) {
-  const st = STATUS[a.status];
-  const vs = VSTATUS[a.verifyStatus || ''];
+  const st = STATUS[a.status] || STATUS.pending;
+  const vs = VSTATUS[a.verifyStatus || ''] || VSTATUS[''];
+  const rs = a.status === 'transfer' ? (RSTATUS[a.receiveStatus || 'pending'] || RSTATUS['']) : RSTATUS[''];
+  const isIncomingView = ui.dept && a.status === 'transfer' && a.toDept === ui.dept && a.dept !== ui.dept;
   const sub = [
     a.location, a.qty + ' ' + a.unit,
     a.assignedTo ? '👤 ' + userName(a.assignedTo) : '',
     a.status === 'transfer' ? '→ ' + deptName(a.toDept) : '',
     a.dept !== ui.dept && ui.dept ? 'từ ' + deptName(a.dept) : '',
+    a.sourceCode ? 'từ mã cũ: ' + a.sourceCode : '',
     a.checkedBy ? 'Kiểm: ' + a.checkedBy : '',
-    a.verifiedBy && a.verifyStatus === 'approved' ? 'Duyệt: ' + a.verifiedBy : '',
+    a.verifiedBy && a.verifyStatus === 'approved' ? 'Duyệt đi: ' + a.verifiedBy : '',
+    a.receiveApprovedBy && a.receiveStatus === 'approved' ? 'Duyệt nhận: ' + a.receiveApprovedBy : '',
   ].filter(Boolean).join(' · ');
   let quickBtn = '';
-  if (a.status === 'pending' && canCheckAsset(a)) {
+  if (isIncomingView) {
+    if ((a.receiveStatus === 'pending' || a.receiveStatus === 'rejected') && canReceiveCheck(a)) {
+      quickBtn = `<button class="quick" data-action="quick-receive-check" data-code="${esc(a.code)}" title="Xác nhận đã nhận điều chuyển" style="background:#dbeafe">📥</button>`;
+    } else if (a.receiveStatus === 'checked' && canReceiveApprove(a)) {
+      quickBtn = `<button class="quick" data-action="quick-receive-approve" data-code="${esc(a.code)}" title="Duyệt nhận điều chuyển" style="background:#d1fae5">✔️</button>`;
+    }
+  } else if (a.status === 'pending' && canCheckAsset(a)) {
     quickBtn = `<button class="quick" data-action="quick-confirm" data-code="${esc(a.code)}" title="Kiểm xác nhận nhanh">✅</button>`;
   } else if (a.verifyStatus === 'pending' && canVerifyAsset(a)) {
     quickBtn = `<button class="quick" data-action="quick-verify" data-code="${esc(a.code)}" title="Duyệt xác nhận nhanh" style="background:#d1fae5">✔️</button>`;
   }
-  const rowCls = a.verifyStatus === 'rejected' ? 'is-rejected' : a.status === 'pending' ? 'need-check' : a.verifyStatus === 'approved' ? 'is-approved' : 'need-verify';
+  const rowCls = (a.verifyStatus === 'rejected' || a.receiveStatus === 'rejected') ? 'is-rejected'
+    : a.status === 'pending' ? 'need-check'
+    : isAssetFullyApproved(a) ? 'is-approved' : 'need-verify';
   const hcDiff = a.codeHC && norm(a.codeHC) !== norm(a.code) ? `<span class="subcode-pill">HC: ${esc(a.codeHC)}</span>` : '';
   const labTag = a.codeLab ? `<span class="subcode-pill">Lab: ${esc(a.codeLab)}</span>` : '';
   return `<div class="asset ${rowCls}" data-action="open-asset" data-code="${esc(a.code)}">
@@ -603,7 +653,8 @@ function assetRow(a) {
       <div class="meta">${esc(sub)}</div>
       <div class="row wrap" style="margin-top:5px;gap:4px">
         <span class="badge" style="background:${st.color}">${st.icon} ${st.label}</span>
-        ${vs.label ? `<span class="badge ${vs.cls}">${vs.label}</span>` : ''}
+        ${vs.label ? `<span class="badge ${vs.cls}">${a.status === 'transfer' ? 'Đầu đi: ' : ''}${vs.label}</span>` : ''}
+        ${rs.label ? `<span class="badge ${rs.cls}">${rs.label}</span>` : ''}
       </div>
     </div>
     ${quickBtn}
@@ -629,35 +680,103 @@ function viewScan() {
 }
 
 function viewReport() {
-  const depts = visibleDepts();
-  const rows = depts.map(d => ({ d, s: stats(deptAssets(d.id)) }));
-  const t = stats(visibleAssets());
+  const all = visibleAssets();
+  const transfers = all.filter(a => a.status === 'transfer');
+  const damaged = all.filter(a => DAMAGED_KEYS.includes(a.status));
+  const added = all.filter(a => a.isNew);
+  const missingDiff = all.filter(a => a.status === 'missing' || (a.actualQty != null && a.actualQty !== a.qty));
+  const tabs = [
+    ['summary', '📊 Tổng hợp'],
+    ['transfer', `🔁 Điều chuyển (${transfers.length})`],
+    ['damaged', `🔧 Hư hỏng (${damaged.length})`],
+    ['new', `🆕 Bổ sung (${added.length})`],
+    ['missing', `❌ Thiếu / Lệch (${missingDiff.length})`],
+  ];
+  let body = '';
+  if (ui.reportTab === 'summary') {
+    const depts = visibleDepts();
+    const rows = depts.map(d => ({ d, s: stats(deptAssets(d.id)) }));
+    const t = stats(all);
+    body = `<div class="card">
+      <h3>📊 Tổng hợp theo bộ phận</h3>
+      <div class="table-wrap"><table class="tbl">
+        <thead><tr><th>Bộ phận</th><th>Tổng</th><th>Đã kiểm</th><th>Đã duyệt</th><th>✅</th><th>🔁 (Xong)</th><th>🔧 Chờ sửa</th><th>⚠️ Chờ TL</th><th>🗑️ Đã TL</th><th>❌</th><th>🆕</th></tr></thead>
+        <tbody>${rows.map(({ d, s }) => `<tr><td>${esc(d.name)}</td><td>${s.total}</td><td>${s.done}</td><td style="color:var(--green)"><b>${s.vApproved}</b></td><td>${s.confirmed}</td><td>${s.transfer}${s.transfer ? ` (${s.transferDone})` : ''}</td><td>${s.damaged_repair}</td><td>${s.damaged_liquidate}</td><td>${s.damaged_disposed}</td><td>${s.missing}</td><td>${s.isNew}</td></tr>`).join('')}
+        <tr style="font-weight:700"><td>TỔNG</td><td>${t.total}</td><td>${t.done}</td><td style="color:var(--green)">${t.vApproved}</td><td>${t.confirmed}</td><td>${t.transfer} (${t.transferDone})</td><td>${t.damaged_repair}</td><td>${t.damaged_liquidate}</td><td>${t.damaged_disposed}</td><td>${t.missing}</td><td>${t.isNew}</td></tr></tbody>
+      </table></div>
+    </div>`;
+  } else if (ui.reportTab === 'transfer') {
+    const done = transfers.filter(isTransferComplete).length;
+    body = `<div class="card">
+      <div class="row between"><h3 style="margin:0">🔁 Báo cáo Điều chuyển 2 đầu</h3><button class="btn sm" data-action="print-transfer">🖨️ In biên bản ĐC</button></div>
+      <p class="muted" style="margin:6px 0 10px">Tổng: <b>${transfers.length}</b> · Hoàn tất 2 đầu: <b style="color:var(--green)">${done}</b> · Chưa hoàn tất: <b style="color:#d97706">${transfers.length - done}</b></p>
+      ${transfers.length ? `<div class="table-wrap"><table class="tbl">
+        <thead><tr><th>Mã TS</th><th>Tên tài sản</th><th>Từ BP</th><th>Đến BP</th><th>Đầu đi (Kiểm / Duyệt)</th><th>Đầu nhận (XN / Duyệt)</th><th>Kết quả</th></tr></thead>
+        <tbody>${transfers.map(a => `<tr style="cursor:pointer" data-action="open-asset" data-code="${esc(a.code)}">
+          <td><b>${esc(a.code)}</b></td>
+          <td style="white-space:normal;min-width:160px">${esc(a.name)}</td>
+          <td>${esc(deptName(a.dept))}</td>
+          <td><b>${esc(deptName(a.toDept))}</b></td>
+          <td>${esc(a.checkedBy || '—')} / ${a.verifyStatus === 'approved' ? '✔️ ' + esc(a.verifiedBy) : a.verifyStatus === 'rejected' ? '↩️ Trả lại' : '🕒 Chờ duyệt'}</td>
+          <td>${a.receivedBy ? esc(a.receivedBy) : '⏳ Chưa XN'} / ${a.receiveStatus === 'approved' ? '✔️ ' + esc(a.receiveApprovedBy) : a.receiveStatus === 'rejected' ? '❌ Từ chối' : a.receiveStatus === 'checked' ? '🕒 Chờ duyệt' : '—'}</td>
+          <td>${isTransferComplete(a) ? '<span class="badge v-approved">✅ Đúng (2 đầu)</span>' : a.receiveStatus === 'rejected' ? '<span class="badge v-rejected">❌ Bên nhận từ chối</span>' : '<span class="badge v-pending">⏳ Chưa đủ 2 đầu</span>'}</td>
+        </tr>`).join('')}</tbody>
+      </table></div>` : '<div class="empty">Chưa có tài sản điều chuyển</div>'}
+    </div>`;
+  } else if (ui.reportTab === 'damaged') {
+    const groups = [
+      ['damaged_repair', '🔧 Hư hỏng chờ sửa chữa'],
+      ['damaged_liquidate', '⚠️ Hư hỏng chờ thanh lý'],
+      ['damaged_disposed', '🗑️ Hư hỏng đã thanh lý'],
+    ];
+    body = `<div class="card">
+      <div class="row between"><h3 style="margin:0">🔧 Báo cáo Tài sản Hư hỏng (3 nhóm)</h3><button class="btn sm" data-action="print-damaged">🖨️ In biên bản HH</button></div>
+    </div>` + groups.map(([k, title]) => {
+      const list = all.filter(a => a.status === k);
+      return `<div class="card">
+        <h3>${title} (${list.length})</h3>
+        ${list.length ? `<div class="list">${list.map(assetRow).join('')}</div>` : '<div class="muted">Không có tài sản</div>'}
+      </div>`;
+    }).join('');
+  } else if (ui.reportTab === 'new') {
+    body = `<div class="card">
+      <div class="row between"><h3 style="margin:0">🆕 Báo cáo Bổ sung mã & Lấy từ mã cũ (${added.length})</h3><button class="btn sm" data-action="print-new">🖨️ In danh sách BS</button></div>
+      ${added.length ? `<div class="table-wrap" style="margin-top:8px"><table class="tbl">
+        <thead><tr><th>Mã mới</th><th>Nguồn</th><th>Tên tài sản</th><th>Bộ phận</th><th>SL</th><th>Người kiểm</th><th>Duyệt</th></tr></thead>
+        <tbody>${added.map(a => `<tr style="cursor:pointer" data-action="open-asset" data-code="${esc(a.code)}">
+          <td><b>${esc(a.code)}</b></td>
+          <td>${a.sourceCode ? '📂 Từ ' + esc(a.sourceCode) : '🆕 Tạo mới'}</td>
+          <td style="white-space:normal;min-width:160px">${esc(a.name)}</td>
+          <td>${esc(deptName(a.dept))}</td>
+          <td>${a.actualQty ?? a.qty}</td>
+          <td>${esc(a.checkedBy || '—')}</td>
+          <td>${a.verifyStatus === 'approved' ? '✔️ ' + esc(a.verifiedBy) : '🕒 Chờ duyệt'}</td>
+        </tr>`).join('')}</tbody>
+      </table></div>` : '<div class="empty">Chưa có mã bổ sung mới</div>'}
+    </div>`;
+  } else {
+    body = `<div class="card">
+      <h3>❌ Không tìm thấy & Chênh lệch số lượng (${missingDiff.length})</h3>
+      ${missingDiff.length ? `<div class="list">${missingDiff.map(assetRow).join('')}</div>` : '<div class="muted">Không có tài sản thiếu hoặc lệch số lượng 👍</div>'}
+    </div>`;
+  }
+
   return `<h2>📑 Báo cáo</h2>
+  <div class="rtabs">${tabs.map(([k, l]) => `<button class="rtab ${ui.reportTab === k ? 'active' : ''}" data-action="report-tab" data-tab="${k}">${l}</button>`).join('')}</div>
+  ${body}
   <div class="card">
-    <h3>Tổng hợp theo bộ phận</h3>
-    <div class="table-wrap"><table class="tbl">
-      <thead><tr><th>Bộ phận</th><th>Tổng</th><th>Đã kiểm</th><th>🕒 Chờ duyệt</th><th>✔️ Đã duyệt</th><th>🔁</th><th>⚠️</th><th>❌</th><th>🆕</th></tr></thead>
-      <tbody>${rows.map(({ d, s }) => `<tr><td>${esc(d.name)}</td><td>${s.total}</td><td>${s.done}</td><td>${s.vPending}</td><td style="color:var(--green)"><b>${s.vApproved}</b></td><td>${s.transfer}</td><td>${s.damaged}</td><td>${s.missing}</td><td>${s.isNew}</td></tr>`).join('')}
-      <tr style="font-weight:700"><td>TỔNG</td><td>${t.total}</td><td>${t.done}</td><td>${t.vPending}</td><td style="color:var(--green)">${t.vApproved}</td><td>${t.transfer}</td><td>${t.damaged}</td><td>${t.missing}</td><td>${t.isNew}</td></tr></tbody>
-    </table></div>
-  </div>
-  <div class="card">
-    <h3>Xuất dữ liệu</h3>
-    <button class="btn block green" data-action="export-xlsx">📗 Xuất Excel (đầy đủ + người kiểm & duyệt)</button>
+    <h3>Xuất dữ liệu & In ấn</h3>
+    <button class="btn block green" data-action="export-xlsx">📗 Xuất Excel (đầy đủ 11 sheet)</button>
     <div class="grid2" style="margin-top:8px">
-      <button class="btn" data-action="print-all">🖨️ In biên bản</button>
+      <button class="btn" data-action="print-all">🖨️ In biên bản bộ phận</button>
       <button class="btn" data-action="print-labels-menu">🏷️ In tem QR</button>
     </div>
     ${isAdmin() ? '<button class="btn block" data-action="backup" style="margin-top:8px">💾 Sao lưu dữ liệu (.json)</button>' : ''}
-  </div>
-  <div class="card">
-    <h3>Cần chú ý (Chờ duyệt / Kiểm lại / Thiếu / Hư / Điều chuyển)</h3>
-    ${attentionList()}
   </div>`;
 }
 
 function attentionList() {
-  const items = visibleAssets().filter(a => a.verifyStatus === 'rejected' || a.verifyStatus === 'pending' || ['missing', 'damaged', 'transfer'].includes(a.status) || (a.actualQty != null && a.actualQty !== a.qty));
+  const items = visibleAssets().filter(a => a.verifyStatus === 'rejected' || a.receiveStatus === 'rejected' || a.verifyStatus === 'pending' || (a.status === 'transfer' && !isTransferComplete(a)) || ['missing', ...DAMAGED_KEYS].includes(a.status));
   if (!items.length) return '<div class="muted">Không có mục cần chú ý 👍</div>';
   return `<div class="list">${items.slice(0, 60).map(assetRow).join('')}</div>`;
 }
@@ -746,7 +865,7 @@ function openAsset(code) {
   if (a.status !== 'pending') {
     const cls = a.verifyStatus === 'approved' ? 'approved' : a.verifyStatus === 'rejected' ? 'rejected' : '';
     verifyBlock = `<div class="verify-box ${cls}">
-      <b>${a.verifyStatus === 'approved' ? '✔️ Đã duyệt xác nhận' : a.verifyStatus === 'rejected' ? '↩️ Yêu cầu kiểm lại' : '🕒 Đang chờ người xác nhận duyệt'}</b>
+      <b>${a.status === 'transfer' ? '📤 Đầu chuyển đi (' + esc(deptName(a.dept)) + '): ' : ''}${a.verifyStatus === 'approved' ? '✔️ Đã duyệt xác nhận' : a.verifyStatus === 'rejected' ? '↩️ Yêu cầu kiểm lại' : '🕒 Đang chờ người xác nhận duyệt'}</b>
       <div class="muted" style="margin-top:4px">
         🔍 Người kiểm: <b>${esc(a.checkedBy || '—')}</b> (${fmtTime(a.checkedAt)})<br>
         ${a.verifiedBy ? `✔️ Người xác nhận: <b>${esc(a.verifiedBy)}</b> (${fmtTime(a.verifiedAt)})<br>` : ''}
@@ -759,6 +878,27 @@ function openAsset(code) {
     </div>`;
   }
 
+  let receiveBlock = '';
+  if (a.status === 'transfer' && a.toDept) {
+    const rcls = a.receiveStatus === 'approved' ? 'approved' : a.receiveStatus === 'rejected' ? 'rejected' : '';
+    const rchk = canReceiveCheck(a), rapp = canReceiveApprove(a);
+    const done2 = isTransferComplete(a);
+    receiveBlock = `<div class="receive-box ${rcls}">
+      <b>📥 Đầu nhận điều chuyển (${esc(deptName(a.toDept))}): ${a.receiveStatus === 'approved' ? '✔️ Đã duyệt nhận' : a.receiveStatus === 'checked' ? '🕒 Đã XN nhận – chờ duyệt' : a.receiveStatus === 'rejected' ? '❌ Từ chối nhận' : '⏳ Chờ bộ phận nhận xác nhận'}</b>
+      <div class="muted" style="margin-top:4px">
+        ${done2 ? '<b style="color:var(--green)">✅ Đã hoàn tất xác nhận & duyệt cả 2 đầu!</b><br>' : '<i>⚠️ Cần cả 2 đầu xác nhận & duyệt thì điều chuyển mới được tính là đúng.</i><br>'}
+        ${a.receivedBy ? `📥 Người XN nhận: <b>${esc(a.receivedBy)}</b> (${fmtTime(a.receivedAt)})<br>` : ''}
+        ${a.receiveApprovedBy ? `✔️ Người duyệt nhận: <b>${esc(a.receiveApprovedBy)}</b> (${fmtTime(a.receiveApprovedAt)})<br>` : ''}
+        ${a.receiveNote ? `<span style="color:var(--red)">Lý do từ chối: <b>${esc(a.receiveNote)}</b></span>` : ''}
+      </div>
+      <div class="grid2" style="margin-top:10px">
+        ${rchk && (a.receiveStatus === 'pending' || a.receiveStatus === 'rejected') ? '<button class="btn blue" data-action="receive-check-asset">📥 Xác nhận đã nhận</button>' : ''}
+        ${rapp ? '<button class="btn green" data-action="receive-approve-asset">✔️ Duyệt nhận ĐC</button>' : ''}
+        ${(rchk || rapp) && a.receiveStatus !== 'approved' ? '<button class="btn red" data-action="receive-reject-asset">❌ Từ chối nhận</button>' : ''}
+      </div>
+    </div>`;
+  }
+
   openModal(`
     <div class="row between"><div><div class="code" style="font-family:monospace;color:var(--primary);font-weight:700">${esc(a.code)} ${a.isNew ? '<span class="badge new">MỚI</span>' : ''}</div><h3 style="margin:2px 0 0">${esc(a.name)}</h3></div>
       <button class="btn sm ghost" data-action="close-modal">✕</button></div>
@@ -766,6 +906,7 @@ function openAsset(code) {
       <dt>Bộ phận</dt><dd>${esc(deptName(a.dept))}</dd>
       ${a.codeHC ? `<dt>Mã TS - HC</dt><dd>${esc(a.codeHC)}</dd>` : ''}
       ${a.codeLab ? `<dt>Mã TS - Lab</dt><dd>${esc(a.codeLab)}</dd>` : ''}
+      ${a.sourceCode ? `<dt>Lấy từ mã cũ</dt><dd>${esc(a.sourceCode)}</dd>` : ''}
       ${a.assignedTo ? `<dt>Phân riêng cho</dt><dd>👤 ${esc(userName(a.assignedTo))}</dd>` : ''}
       <dt>Loại TS</dt><dd>${esc(a.category) || '—'}</dd>
       ${a.buyDate ? `<dt>Ngày mua</dt><dd>${esc(a.buyDate)}</dd>` : ''}
@@ -773,10 +914,11 @@ function openAsset(code) {
       <dt>SL sổ sách</dt><dd>${a.qty} ${esc(a.unit)}</dd>
     </dl>
     ${verifyBlock}
+    ${receiveBlock}
     ${canChk ? `
       <label class="lbl">Kết quả kiểm kê (Bước 1: Người kiểm)</label>
       <div class="status-grid" id="statusGrid">
-        ${['confirmed', 'transfer', 'damaged', 'missing'].map(k => `<button class="status-opt ${editing.status === k ? 'sel' : ''}" style="color:${STATUS[k].color}" data-action="pick-status" data-s="${k}">${STATUS[k].icon} ${STATUS[k].label}</button>`).join('')}
+        ${['confirmed', 'transfer', 'damaged_repair', 'damaged_liquidate', 'damaged_disposed', 'missing'].map(k => `<button class="status-opt ${editing.status === k ? 'sel' : ''}" style="color:${STATUS[k].color}" data-action="pick-status" data-s="${k}">${STATUS[k].icon} ${STATUS[k].label}</button>`).join('')}
       </div>
       <div id="transferBox" class="${editing.status === 'transfer' ? '' : 'hidden'}">
         <label class="lbl">Điều chuyển đến bộ phận</label>
@@ -847,6 +989,16 @@ function applyResult(a, status, extra = {}) {
   // Chuyển sang bước 2: Chờ người xác nhận duyệt
   a.verifyStatus = 'pending';
   a.verifiedBy = ''; a.verifiedById = ''; a.verifiedAt = ''; a.verifyNote = '';
+  // Nếu điều chuyển: đặt trạng thái chờ bộ phận nhận xác nhận & duyệt
+  if (status === 'transfer') {
+    a.receiveStatus = 'pending';
+    a.receivedBy = ''; a.receivedById = ''; a.receivedAt = '';
+    a.receiveApprovedBy = ''; a.receiveApprovedById = ''; a.receiveApprovedAt = ''; a.receiveNote = '';
+  } else {
+    a.receiveStatus = '';
+    a.receivedBy = ''; a.receivedById = ''; a.receivedAt = '';
+    a.receiveApprovedBy = ''; a.receiveApprovedById = ''; a.receiveApprovedAt = ''; a.receiveNote = '';
+  }
   const text = STATUS[status].label + (status === 'transfer' ? ' → ' + deptName(a.toDept) : '');
   a.history.push({ t: a.checkedAt, by: a.checkedBy, text: (prev !== 'pending' && prev !== status ? `${STATUS[prev].label} ⇒ ` : '') + text });
   addLog(`Kiểm (${text}): ${a.code} - ${a.name}`, a.code);
@@ -856,8 +1008,8 @@ function approveAsset(a) {
   const u = currentUser();
   a.verifyStatus = 'approved';
   a.verifiedBy = u.name; a.verifiedById = u.id; a.verifiedAt = now(); a.verifyNote = '';
-  a.history.push({ t: a.verifiedAt, by: u.name, text: '✔️ Duyệt xác nhận' });
-  addLog(`Duyệt xác nhận: ${a.code} - ${a.name}`, a.code);
+  a.history.push({ t: a.verifiedAt, by: u.name, text: a.status === 'transfer' ? '✔️ Duyệt chuyển đi' : '✔️ Duyệt xác nhận' });
+  addLog(`${a.status === 'transfer' ? 'Duyệt chuyển đi' : 'Duyệt xác nhận'}: ${a.code} - ${a.name}`, a.code);
 }
 
 function rejectAsset(a, reason) {
@@ -866,6 +1018,31 @@ function rejectAsset(a, reason) {
   a.verifiedBy = u.name; a.verifiedById = u.id; a.verifiedAt = now(); a.verifyNote = reason;
   a.history.push({ t: a.verifiedAt, by: u.name, text: `↩️ Trả lại kiểm lại: ${reason}` });
   addLog(`Trả lại kiểm lại (${reason}): ${a.code}`, a.code);
+}
+
+function receiveCheckAsset(a) {
+  const u = currentUser();
+  a.receiveStatus = 'checked';
+  a.receivedBy = u.name; a.receivedById = u.id; a.receivedAt = now(); a.receiveNote = '';
+  a.receiveApprovedBy = ''; a.receiveApprovedById = ''; a.receiveApprovedAt = '';
+  a.history.push({ t: a.receivedAt, by: u.name, text: `📥 Bên nhận (${deptName(a.toDept)}) xác nhận đã nhận` });
+  addLog(`XN nhận điều chuyển (${deptName(a.toDept)}): ${a.code} - ${a.name}`, a.code);
+}
+
+function receiveApproveAsset(a) {
+  const u = currentUser();
+  a.receiveStatus = 'approved';
+  a.receiveApprovedBy = u.name; a.receiveApprovedById = u.id; a.receiveApprovedAt = now(); a.receiveNote = '';
+  a.history.push({ t: a.receiveApprovedAt, by: u.name, text: `✔️ Bên nhận (${deptName(a.toDept)}) duyệt nhận điều chuyển` });
+  addLog(`Duyệt nhận điều chuyển (${deptName(a.toDept)}): ${a.code} - ${a.name}`, a.code);
+}
+
+function receiveRejectAsset(a, reason) {
+  const u = currentUser();
+  a.receiveStatus = 'rejected';
+  a.receiveApprovedBy = u.name; a.receiveApprovedById = u.id; a.receiveApprovedAt = now(); a.receiveNote = reason;
+  a.history.push({ t: a.receiveApprovedAt, by: u.name, text: `❌ Bên nhận (${deptName(a.toDept)}) từ chối nhận: ${reason}` });
+  addLog(`Từ chối nhận điều chuyển (${reason}): ${a.code}`, a.code);
 }
 
 function saveAssetFromModal() {
@@ -942,6 +1119,39 @@ function openAssignDeptModal(deptId) {
   `);
 }
 
+/* ---------------- Pick from Old Asset ---------------- */
+function openPickOldAsset() {
+  const curDeptName = ui.dept ? deptName(ui.dept) : '';
+  openModal(`
+    <div class="row between"><h3 style="margin:0">📂 Lấy từ mã cũ</h3><button class="btn sm ghost" data-action="close-modal">✕</button></div>
+    <p class="muted">Tìm mã có sẵn trong danh mục để <b>điều chuyển về ${curDeptName ? esc(curDeptName) : 'bộ phận đang kiểm'}</b> hoặc <b>nhân bản thành mã bổ sung mới</b>.</p>
+    <input id="oldSearch" class="input" placeholder="🔍 Gõ Mã TS, Mã Lab, Mã HC hoặc Tên tài sản..." autocomplete="off" />
+    <div id="oldList" class="card list" style="margin-top:10px;max-height:52vh;overflow-y:auto">${renderOldAssetList('')}</div>
+  `);
+  setTimeout(() => { const el = $('#oldSearch'); if (el) el.focus(); }, 50);
+}
+
+function renderOldAssetList(qStr) {
+  const q = norm(qStr);
+  let list = state.assets;
+  if (q) list = list.filter(a => norm(a.code + ' ' + (a.codeHC || '') + ' ' + (a.codeLab || '') + ' ' + a.name + ' ' + deptName(a.dept)).includes(q));
+  const top = list.slice(0, 40);
+  if (!top.length) return '<div class="empty">Không tìm thấy mã cũ phù hợp</div>';
+  return top.map(a => `
+    <div class="asset" style="cursor:default">
+      <div class="info">
+        <div class="codes"><span class="code-pill">${esc(a.code)}</span>${a.codeLab ? `<span class="subcode-pill">Lab: ${esc(a.codeLab)}</span>` : ''}</div>
+        <div class="name">${esc(a.name)}</div>
+        <div class="meta">Bộ phận: <b>${esc(deptName(a.dept))}</b> · ${STATUS[a.status]?.label || ''}</div>
+        <div class="row wrap" style="margin-top:8px">
+          ${ui.dept && a.dept !== ui.dept ? `<button class="btn sm blue" data-action="old-transfer-here" data-code="${esc(a.code)}">🔁 Điều chuyển về ${esc(deptName(ui.dept))}</button>` : `<button class="btn sm primary" data-action="open-asset" data-code="${esc(a.code)}">🔎 Mở kiểm mã này</button>`}
+          <button class="btn sm" data-action="old-clone" data-code="${esc(a.code)}">📋 Nhân bản mã mới</button>
+        </div>
+      </div>
+    </div>
+  `).join('') + (list.length > 40 ? `<div class="muted" style="text-align:center;padding:8px">Đang hiện 40/${list.length} mã — gõ thêm từ khoá để thu hẹp</div>` : '');
+}
+
 /* ---------------- Add / Edit Asset ---------------- */
 function suggestCode() {
   const y = state.session.year || new Date().getFullYear();
@@ -950,29 +1160,32 @@ function suggestCode() {
   return code;
 }
 
-function openAddAsset(prefill = '', editCode = null) {
+function openAddAsset(prefill = '', editCode = null, cloneFrom = null) {
   const a = editCode ? findAsset(editCode) : null;
+  const src = cloneFrom ? findAsset(cloneFrom) : null;
+  const tpl = a || src;
   const depts = isAdmin() ? state.departments : visibleDepts().filter(d => canCheckDept(d.id));
   const defDept = a ? a.dept : (ui.dept || (ui.view === 'scan' && $('#scanDept') ? $('#scanDept').value : '') || (depts[0]?.id || ''));
   const cats = [...new Set(state.assets.map(x => x.category).filter(Boolean))];
   openModal(`
-    <div class="row between"><h3 style="margin:0">${a ? '✏️ Sửa thông tin tài sản' : '🆕 Bổ sung mã tài sản'}</h3><button class="btn sm ghost" data-action="close-modal">✕</button></div>
-    ${a ? '' : '<p class="muted">Dùng khi phát hiện tài sản chưa có trong sổ sách. Mã sẽ được đánh dấu <b>MỚI</b> trong báo cáo.</p>'}
+    <div class="row between"><h3 style="margin:0">${a ? '✏️ Sửa thông tin tài sản' : src ? '📂 Bổ sung lấy từ mã cũ' : '🆕 Bổ sung mã tài sản'}</h3><button class="btn sm ghost" data-action="close-modal">✕</button></div>
+    ${src ? `<p class="muted">Đang lấy thông tin từ mã cũ <b>${esc(src.code)}</b> (${esc(deptName(src.dept))}). Nhập mã mới bên dưới để lưu.</p>` : a ? '' : '<p class="muted">Dùng khi phát hiện tài sản chưa có trong sổ sách. Mã sẽ được đánh dấu <b>MỚI</b> trong báo cáo.</p>'}
+    <input type="hidden" id="fSourceCode" value="${esc(a ? (a.sourceCode || '') : (src ? src.code : ''))}" />
     <label class="lbl">Mã tài sản *</label>
     <div class="row"><input id="fCode" class="input" value="${esc(a ? a.code : (prefill || suggestCode()))}" ${a ? 'readonly' : ''} autocomplete="off"/>${a ? '' : '<button class="btn" data-action="gen-code" title="Tạo mã tự động">🎲</button>'}</div>
-    <label class="lbl">Tên tài sản *</label><input id="fName" class="input" value="${esc(a?.name)}" />
+    <label class="lbl">Tên tài sản *</label><input id="fName" class="input" value="${esc(tpl?.name)}" />
     <label class="lbl">Bộ phận *</label>
     <select id="fDept" class="input"><option value="">— Chọn —</option>${depts.map(d => `<option value="${d.id}" ${defDept === d.id ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select>
     <div class="grid2">
-      <div><label class="lbl">Mã TS - HC</label><input id="fCodeHC" class="input" value="${esc(a?.codeHC)}" /></div>
-      <div><label class="lbl">Mã TS - Lab</label><input id="fCodeLab" class="input" value="${esc(a?.codeLab)}" /></div>
-      <div><label class="lbl">Loại tài sản</label><input id="fCat" class="input" list="catList" value="${esc(a?.category)}" /><datalist id="catList">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
-      <div><label class="lbl">ĐVT</label><input id="fUnit" class="input" value="${esc(a?.unit || 'Cái')}" /></div>
-      <div><label class="lbl">Số lượng</label><input id="fQty" class="input" type="number" inputmode="numeric" min="0" value="${a?.qty ?? 1}" /></div>
-      <div><label class="lbl">Ngày mua</label><input id="fBuyDate" class="input" type="date" value="${esc(a?.buyDate)}" /></div>
+      <div><label class="lbl">Mã TS - HC</label><input id="fCodeHC" class="input" value="${esc(a ? a.codeHC : '')}" /></div>
+      <div><label class="lbl">Mã TS - Lab</label><input id="fCodeLab" class="input" value="${esc(a ? a.codeLab : '')}" /></div>
+      <div><label class="lbl">Loại tài sản</label><input id="fCat" class="input" list="catList" value="${esc(tpl?.category)}" /><datalist id="catList">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
+      <div><label class="lbl">ĐVT</label><input id="fUnit" class="input" value="${esc(tpl?.unit || 'Cái')}" /></div>
+      <div><label class="lbl">Số lượng</label><input id="fQty" class="input" type="number" inputmode="numeric" min="0" value="${a ? a.qty : 1}" /></div>
+      <div><label class="lbl">Ngày mua</label><input id="fBuyDate" class="input" type="date" value="${esc(tpl?.buyDate)}" /></div>
     </div>
-    <label class="lbl">Vị trí</label><input id="fLoc" class="input" value="${esc(a?.location)}" />
-    <label class="lbl">Ghi chú</label><textarea id="fNote" class="input" rows="2">${esc(a?.note)}</textarea>
+    <label class="lbl">Vị trí</label><input id="fLoc" class="input" value="${esc(a ? a.location : '')}" />
+    <label class="lbl">Ghi chú</label><textarea id="fNote" class="input" rows="2">${esc(a ? a.note : (src ? 'Lấy từ mã cũ: ' + src.code : ''))}</textarea>
     ${a ? '' : '<label class="switch" style="margin-top:10px"><input type="checkbox" id="fConfirm" checked/> Đánh dấu đã kiểm (chờ xác nhận) luôn</label>'}
     <button class="btn primary block" data-action="${a ? 'save-edit' : 'save-new'}" style="margin-top:14px">💾 Lưu</button>
   `);
@@ -981,7 +1194,8 @@ function openAddAsset(prefill = '', editCode = null) {
 function saveNewAsset(isEdit) {
   const code = $('#fCode').value.trim(), name = $('#fName').value.trim(), dept = $('#fDept').value;
   if (!code || !name || !dept) { toast('Vui lòng nhập Mã, Tên và Bộ phận'); return; }
-  const data = { codeHC: ($('#fCodeHC')?.value || '').trim(), codeLab: ($('#fCodeLab')?.value || '').trim(), name, dept, category: $('#fCat').value.trim(), unit: $('#fUnit').value.trim() || 'Cái', qty: $('#fQty').value === '' ? 1 : Number($('#fQty').value), buyDate: ($('#fBuyDate')?.value || '').trim(), location: $('#fLoc').value.trim(), note: $('#fNote').value.trim() };
+  const sourceCode = ($('#fSourceCode')?.value || '').trim();
+  const data = { codeHC: ($('#fCodeHC')?.value || '').trim(), codeLab: ($('#fCodeLab')?.value || '').trim(), name, dept, category: $('#fCat').value.trim(), unit: $('#fUnit').value.trim() || 'Cái', qty: $('#fQty').value === '' ? 1 : Number($('#fQty').value), buyDate: ($('#fBuyDate')?.value || '').trim(), location: $('#fLoc').value.trim(), note: $('#fNote').value.trim(), sourceCode };
   const u = currentUser();
   if (isEdit) {
     const a = findAsset(code); Object.assign(a, data);
@@ -990,9 +1204,9 @@ function saveNewAsset(isEdit) {
   } else {
     if (findAsset(code)) { toast('⚠️ Mã đã tồn tại!'); return; }
     const a = newAsset({ code, ...data, isNew: true });
-    a.history.push({ t: now(), by: u.name, text: 'Bổ sung mã mới' });
+    a.history.push({ t: now(), by: u.name, text: sourceCode ? `Bổ sung lấy từ mã cũ ${sourceCode}` : 'Bổ sung mã mới' });
     state.assets.push(a);
-    addLog(`Bổ sung mã mới: ${code} - ${name} (${deptName(dept)})`, code);
+    addLog(`${sourceCode ? `Bổ sung từ mã cũ ${sourceCode}` : 'Bổ sung mã mới'}: ${code} - ${name} (${deptName(dept)})`, code);
     if ($('#fConfirm').checked) applyResult(a, 'confirmed');
   }
   state.isSample = false;
@@ -1177,11 +1391,20 @@ function exportExcel() {
     'Phân riêng': userName(a.assignedTo), 'Loại tài sản': a.category, 'ĐVT': a.unit,
     'SL sổ sách': a.qty, 'SL thực tế': a.actualQty ?? '', 'Chênh lệch': a.actualQty != null ? a.actualQty - a.qty : '',
     'Ngày mua': a.buyDate || '', 'Vị trí': a.location,
-    'Kết quả': STATUS[a.status].label, 'Chuyển đến': a.status === 'transfer' ? deptName(a.toDept) : '',
-    'Hiện trạng': a.condition, 'Ghi chú': a.note, 'Bổ sung mới': a.isNew ? 'Có' : '',
-    'Người kiểm': a.checkedBy, 'Giờ kiểm': fmtTime(a.checkedAt),
-    'Trạng thái duyệt': a.verifyStatus === 'approved' ? 'Đã duyệt' : a.verifyStatus === 'rejected' ? 'Trả lại kiểm lại' : a.verifyStatus === 'pending' ? 'Chờ duyệt' : '',
-    'Người xác nhận': a.verifiedBy, 'Giờ xác nhận': fmtTime(a.verifiedAt), 'Lý do trả lại': a.verifyNote,
+    'Kết quả': (STATUS[a.status] || STATUS.pending).label,
+    'Chuyển đến BP': a.status === 'transfer' ? deptName(a.toDept) : '',
+    'Hiện trạng': a.condition, 'Ghi chú': a.note,
+    'Bổ sung mới': a.isNew ? (a.sourceCode ? 'Từ mã cũ: ' + a.sourceCode : 'Tạo mới') : '',
+    'Người kiểm (đầu đi)': a.checkedBy, 'Giờ kiểm': fmtTime(a.checkedAt),
+    'Duyệt đầu đi': a.verifyStatus === 'approved' ? 'Đã duyệt' : a.verifyStatus === 'rejected' ? 'Trả lại' : a.verifyStatus === 'pending' ? 'Chờ duyệt' : '',
+    'Người duyệt đầu đi': a.verifiedBy, 'Giờ duyệt đi': fmtTime(a.verifiedAt), 'Lý do trả lại': a.verifyNote,
+    'XN bên nhận ĐC': a.status === 'transfer' ? (a.receivedBy || 'Chưa XN') : '',
+    'Giờ XN nhận': a.status === 'transfer' ? fmtTime(a.receivedAt) : '',
+    'Duyệt bên nhận ĐC': a.status === 'transfer' ? (a.receiveStatus === 'approved' ? 'Đã duyệt' : a.receiveStatus === 'rejected' ? 'Từ chối' : a.receiveStatus === 'checked' ? 'Chờ duyệt' : 'Chờ XN') : '',
+    'Người duyệt nhận': a.status === 'transfer' ? a.receiveApprovedBy : '',
+    'Giờ duyệt nhận': a.status === 'transfer' ? fmtTime(a.receiveApprovedAt) : '',
+    'Lý do từ chối nhận': a.status === 'transfer' ? a.receiveNote : '',
+    'Hoàn tất ĐC 2 đầu': a.status === 'transfer' ? (isTransferComplete(a) ? 'Đúng (Đủ 2 đầu)' : 'Chưa hoàn tất') : '',
   });
   const wb = XLSX.utils.book_new();
   const add = (name, list) => {
@@ -1190,21 +1413,23 @@ function exportExcel() {
     XLSX.utils.book_append_sheet(wb, ws, name);
   };
   const depts = visibleDepts();
-  const summary = depts.map(d => { const s = stats(deptAssets(d.id)); return { 'Mã bộ phận': d.name, 'Người kiểm': (d.checkers || []).map(userName).join(', '), 'Người xác nhận': (d.verifiers || []).map(userName).join(', '), 'Tổng': s.total, 'Đã kiểm': s.done, 'Chờ duyệt': s.vPending, 'Đã duyệt': s.vApproved, 'Xác nhận': s.confirmed, 'Điều chuyển': s.transfer, 'Hư hỏng': s.damaged, 'Không tìm thấy': s.missing, 'Bổ sung mới': s.isNew }; });
+  const summary = depts.map(d => { const s = stats(deptAssets(d.id)); return { 'Mã bộ phận': d.name, 'Người kiểm': (d.checkers || []).map(userName).join(', '), 'Người xác nhận': (d.verifiers || []).map(userName).join(', '), 'Tổng': s.total, 'Đã kiểm': s.done, 'Đã duyệt': s.vApproved, 'Xác nhận': s.confirmed, 'Điều chuyển': s.transfer, 'ĐC hoàn tất 2 đầu': s.transferDone, 'HH chờ sửa chữa': s.damaged_repair, 'HH chờ thanh lý': s.damaged_liquidate, 'HH đã thanh lý': s.damaged_disposed, 'Không tìm thấy': s.missing, 'Bổ sung mới': s.isNew }; });
   const t = stats(visibleAssets());
-  summary.push({ 'Mã bộ phận': 'TỔNG CỘNG', 'Người kiểm': '', 'Người xác nhận': '', 'Tổng': t.total, 'Đã kiểm': t.done, 'Chờ duyệt': t.vPending, 'Đã duyệt': t.vApproved, 'Xác nhận': t.confirmed, 'Điều chuyển': t.transfer, 'Hư hỏng': t.damaged, 'Không tìm thấy': t.missing, 'Bổ sung mới': t.isNew });
+  summary.push({ 'Mã bộ phận': 'TỔNG CỘNG', 'Người kiểm': '', 'Người xác nhận': '', 'Tổng': t.total, 'Đã kiểm': t.done, 'Đã duyệt': t.vApproved, 'Xác nhận': t.confirmed, 'Điều chuyển': t.transfer, 'ĐC hoàn tất 2 đầu': t.transferDone, 'HH chờ sửa chữa': t.damaged_repair, 'HH chờ thanh lý': t.damaged_liquidate, 'HH đã thanh lý': t.damaged_disposed, 'Không tìm thấy': t.missing, 'Bổ sung mới': t.isNew });
   const sorted = [...visibleAssets()].sort((a, b) => deptName(a.dept).localeCompare(deptName(b.dept)) || a.code.localeCompare(b.code));
   add('Tổng hợp', summary);
   add('Chi tiết', sorted.map(row));
-  add('Chờ duyệt', sorted.filter(a => a.verifyStatus === 'pending').map(row));
-  add('Trả lại kiểm lại', sorted.filter(a => a.verifyStatus === 'rejected').map(row));
-  add('Điều chuyển', sorted.filter(a => a.status === 'transfer').map(row));
-  add('Hư hỏng', sorted.filter(a => a.status === 'damaged').map(row));
+  add('Điều chuyển (2 đầu)', sorted.filter(a => a.status === 'transfer').map(row));
+  add('HH chờ sửa chữa', sorted.filter(a => a.status === 'damaged_repair').map(row));
+  add('HH chờ thanh lý', sorted.filter(a => a.status === 'damaged_liquidate').map(row));
+  add('HH đã thanh lý', sorted.filter(a => a.status === 'damaged_disposed').map(row));
   add('Không tìm thấy', sorted.filter(a => a.status === 'missing').map(row));
   add('Bổ sung mới', sorted.filter(a => a.isNew).map(row));
+  add('Chờ duyệt', sorted.filter(a => a.verifyStatus === 'pending' || (a.status === 'transfer' && !isTransferComplete(a))).map(row));
+  add('Trả lại - Từ chối', sorted.filter(a => a.verifyStatus === 'rejected' || a.receiveStatus === 'rejected').map(row));
   add('Nhật ký', state.log.map(l => ({ 'Thời gian': fmtTime(l.t), 'Người thực hiện': l.by, 'Nội dung': l.text })));
   XLSX.writeFile(wb, `ket_qua_kiem_ke_${new Date().toISOString().slice(0, 10)}.xlsx`);
-  toast('📗 Đã xuất file Excel');
+  toast('📗 Đã xuất file Excel (11 sheet)');
 }
 
 /* ---------------- Backup / Restore ---------------- */
@@ -1253,7 +1478,7 @@ function printDept(ids) {
       <div class="p-center"><i>${esc(state.session.name)} — Ngày ${today.getDate()} tháng ${today.getMonth() + 1} năm ${today.getFullYear()}</i></div>
       <table class="p-table"><thead><tr><th>STT</th><th>Mã TS</th><th>Mã Lab</th><th>Tên tài sản</th><th>SL sổ</th><th>SL thực</th><th>Kết quả</th><th>Người kiểm</th><th>Người xác nhận</th><th>Ghi chú</th></tr></thead>
       <tbody>${list.map((a, i) => `<tr><td style="text-align:center">${i + 1}</td><td>${esc(a.code)}${a.isNew ? ' (mới)' : ''}</td><td>${esc(a.codeLab)}</td><td>${esc(a.name)}</td><td style="text-align:center">${a.qty}</td><td style="text-align:center">${a.actualQty ?? ''}</td><td>${STATUS[a.status].label}${a.status === 'transfer' ? ' → ' + esc(deptName(a.toDept)) : ''}</td><td>${esc(a.checkedBy)}</td><td>${a.verifyStatus === 'approved' ? esc(a.verifiedBy) : a.verifyStatus === 'pending' ? 'Chờ duyệt' : ''}</td><td>${esc([a.condition, a.note].filter(Boolean).join('; '))}</td></tr>`).join('')}</tbody></table>
-      <p>Tổng: <b>${s.total}</b> — Đã kiểm: ${s.done} (Đã duyệt: <b>${s.vApproved}</b>, Chờ duyệt: ${s.vPending}) — Xác nhận: ${s.confirmed}; Điều chuyển: ${s.transfer}; Hư hỏng: ${s.damaged}; Không tìm thấy: ${s.missing}; Bổ sung mới: ${s.isNew}.</p>
+      <p>Tổng: <b>${s.total}</b> — Đã kiểm: ${s.done} (Đã duyệt: <b>${s.vApproved}</b>) — Xác nhận: ${s.confirmed}; Điều chuyển: ${s.transfer} (xong 2 đầu: ${s.transferDone}); HH chờ sửa: ${s.damaged_repair}; HH chờ thanh lý: ${s.damaged_liquidate}; HH đã thanh lý: ${s.damaged_disposed}; Không tìm thấy: ${s.missing}; Bổ sung mới: ${s.isNew}.</p>
       <div class="p-sign">
         <div><b>Trưởng bộ phận</b><br><i>(Ký, ghi rõ họ tên)</i></div>
         <div><b>Người kiểm kê</b><br><i>(Ký, ghi rõ họ tên)</i><br><br><br><br>${esc(chkNames)}</div>
@@ -1262,6 +1487,43 @@ function printDept(ids) {
     </div>`;
   }).join('');
   $('#print-area').innerHTML = html;
+  setTimeout(() => window.print(), 100);
+}
+
+function printHeader(title) {
+  const today = new Date();
+  return `<div style="display:flex;justify-content:space-between"><div><b>${esc(state.session.org)}</b></div><div class="p-center"><b>CỘNG HOÀ XÃ HỘI CHỦ NGHĨA VIỆT NAM</b><br><u>Độc lập - Tự do - Hạnh phúc</u></div></div>
+    <h2 class="p-center" style="margin:18px 0 4px">${title}</h2>
+    <div class="p-center"><i>${esc(state.session.name)} — Ngày ${today.getDate()} tháng ${today.getMonth() + 1} năm ${today.getFullYear()}</i></div>`;
+}
+
+function printTransferReport() {
+  const list = visibleAssets().filter(a => a.status === 'transfer');
+  if (!list.length) { toast('Không có tài sản điều chuyển'); return; }
+  $('#print-area').innerHTML = `<div class="p-page">${printHeader('BIÊN BẢN ĐIỀU CHUYỂN TÀI SẢN (XÁC NHẬN 2 ĐẦU)')}
+    <table class="p-table"><thead><tr><th>STT</th><th>Mã TS</th><th>Tên tài sản</th><th>Từ BP</th><th>Đến BP</th><th>Bên giao (Kiểm / Duyệt)</th><th>Bên nhận (XN / Duyệt)</th><th>Kết quả</th></tr></thead>
+    <tbody>${list.map((a, i) => `<tr><td style="text-align:center">${i + 1}</td><td>${esc(a.code)}</td><td>${esc(a.name)}</td><td>${esc(deptName(a.dept))}</td><td>${esc(deptName(a.toDept))}</td><td>${esc(a.checkedBy)} / ${a.verifyStatus === 'approved' ? esc(a.verifiedBy) : 'Chờ duyệt'}</td><td>${esc(a.receivedBy || 'Chưa XN')} / ${a.receiveStatus === 'approved' ? esc(a.receiveApprovedBy) : 'Chờ duyệt'}</td><td>${isTransferComplete(a) ? 'Hoàn tất' : 'Chưa đủ 2 đầu'}</td></tr>`).join('')}</tbody></table>
+    <div class="p-sign"><div><b>Đại diện Bên giao</b><br><i>(Ký, ghi rõ họ tên)</i></div><div><b>Đại diện Bên nhận</b><br><i>(Ký, ghi rõ họ tên)</i></div><div><b>Ban Giám đốc / Kế toán</b><br><i>(Ký, ghi rõ họ tên)</i></div></div></div>`;
+  setTimeout(() => window.print(), 100);
+}
+
+function printDamagedReport() {
+  const list = visibleAssets().filter(a => DAMAGED_KEYS.includes(a.status));
+  if (!list.length) { toast('Không có tài sản hư hỏng'); return; }
+  $('#print-area').innerHTML = `<div class="p-page">${printHeader('BIÊN BẢN TÀI SẢN HƯ HỎNG / SỬA CHỮA / THANH LÝ')}
+    <table class="p-table"><thead><tr><th>STT</th><th>Mã TS</th><th>Mã Lab</th><th>Tên tài sản</th><th>Bộ phận</th><th>Phân loại hư hỏng</th><th>Ghi chú</th><th>Người kiểm</th><th>Người xác nhận</th></tr></thead>
+    <tbody>${list.map((a, i) => `<tr><td style="text-align:center">${i + 1}</td><td>${esc(a.code)}</td><td>${esc(a.codeLab)}</td><td>${esc(a.name)}</td><td>${esc(deptName(a.dept))}</td><td><b>${STATUS[a.status].label}</b></td><td>${esc([a.condition, a.note].filter(Boolean).join('; '))}</td><td>${esc(a.checkedBy)}</td><td>${esc(a.verifiedBy)}</td></tr>`).join('')}</tbody></table>
+    <div class="p-sign"><div><b>Người kiểm kê</b><br><i>(Ký, ghi rõ họ tên)</i></div><div><b>Người xác nhận</b><br><i>(Ký, ghi rõ họ tên)</i></div><div><b>Ban Giám đốc duyệt</b><br><i>(Ký, ghi rõ họ tên)</i></div></div></div>`;
+  setTimeout(() => window.print(), 100);
+}
+
+function printNewReport() {
+  const list = visibleAssets().filter(a => a.isNew);
+  if (!list.length) { toast('Không có mã bổ sung mới'); return; }
+  $('#print-area').innerHTML = `<div class="p-page">${printHeader('DANH SÁCH TÀI SẢN BỔ SUNG TRONG QUÁ TRÌNH KIỂM KÊ')}
+    <table class="p-table"><thead><tr><th>STT</th><th>Mã mới</th><th>Nguồn</th><th>Tên tài sản</th><th>Bộ phận</th><th>SL</th><th>Người kiểm</th><th>Người xác nhận</th></tr></thead>
+    <tbody>${list.map((a, i) => `<tr><td style="text-align:center">${i + 1}</td><td>${esc(a.code)}</td><td>${a.sourceCode ? 'Từ ' + esc(a.sourceCode) : 'Tạo mới'}</td><td>${esc(a.name)}</td><td>${esc(deptName(a.dept))}</td><td style="text-align:center">${a.actualQty ?? a.qty}</td><td>${esc(a.checkedBy)}</td><td>${esc(a.verifiedBy)}</td></tr>`).join('')}</tbody></table>
+    <div class="p-sign"><div><b>Người kiểm kê</b><br><i>(Ký, ghi rõ họ tên)</i></div><div><b>Người xác nhận</b><br><i>(Ký, ghi rõ họ tên)</i></div><div><b>Kế toán tài sản</b><br><i>(Ký, ghi rõ họ tên)</i></div></div></div>`;
   setTimeout(() => window.print(), 100);
 }
 
@@ -1310,6 +1572,43 @@ document.addEventListener('click', async e => {
       const a = findAsset(code); if (!a || !canVerifyAsset(a)) return;
       approveAsset(a); save(); feedback(true); toast('✔️ Đã duyệt xác nhận: ' + a.code); render(); break;
     }
+    case 'quick-receive-check': {
+      e.stopPropagation();
+      const a = findAsset(code); if (!a || !canReceiveCheck(a)) return;
+      receiveCheckAsset(a); save(); feedback(true); toast('📥 Đã XN nhận (chờ duyệt nhận): ' + a.code); render(); break;
+    }
+    case 'quick-receive-approve': {
+      e.stopPropagation();
+      const a = findAsset(code); if (!a || !canReceiveApprove(a)) return;
+      receiveApproveAsset(a); save(); feedback(true); toast('✔️ Đã duyệt nhận điều chuyển: ' + a.code); render(); break;
+    }
+    case 'receive-check-asset': {
+      const a = findAsset(editing.code); if (!a || !canReceiveCheck(a)) return;
+      receiveCheckAsset(a); save(); closeModal(); feedback(true); toast('📥 Đã xác nhận nhận: ' + a.code); render(); break;
+    }
+    case 'receive-approve-asset': {
+      const a = findAsset(editing.code); if (!a || !canReceiveApprove(a)) return;
+      receiveApproveAsset(a); save(); closeModal(); feedback(true); toast('✔️ Đã duyệt nhận điều chuyển: ' + a.code); render(); break;
+    }
+    case 'receive-reject-asset': {
+      const a = findAsset(editing.code); if (!a || !(canReceiveCheck(a) || canReceiveApprove(a))) return;
+      const r = prompt('Nhập lý do từ chối nhận điều chuyển:');
+      if (!r || !r.trim()) return;
+      receiveRejectAsset(a, r.trim()); save(); closeModal(); feedback(false); toast('❌ Đã từ chối nhận: ' + a.code); render(); break;
+    }
+    case 'pick-old-asset': openPickOldAsset(); break;
+    case 'old-transfer-here': {
+      const a = findAsset(code); if (!a || !ui.dept) return;
+      if (!confirm(`Điều chuyển "${a.code} - ${a.name}" từ ${deptName(a.dept)} về ${deptName(ui.dept)}?`)) return;
+      applyResult(a, 'transfer', { toDept: ui.dept });
+      if (canReceiveCheck(a)) receiveCheckAsset(a);
+      save(); closeModal(); feedback(true); toast(`🔁 Đã lập điều chuyển ${a.code} về ${deptName(ui.dept)}`); render(); break;
+    }
+    case 'old-clone': openAddAsset('', null, code); break;
+    case 'report-tab': ui.reportTab = el.dataset.tab; render(); break;
+    case 'print-transfer': printTransferReport(); break;
+    case 'print-damaged': printDamagedReport(); break;
+    case 'print-new': printNewReport(); break;
     case 'approve-asset': {
       const a = findAsset(editing.code); if (!a || !canVerifyAsset(a)) return;
       approveAsset(a); save(); closeModal(); feedback(true); toast('✔️ Đã duyệt: ' + a.code); render(); break;
@@ -1346,7 +1645,7 @@ document.addEventListener('click', async e => {
     case 'save-asset': saveAssetFromModal(); break;
     case 'reset-asset': {
       const a = findAsset(editing.code); if (!a || !canCheckAsset(a)) return;
-      Object.assign(a, { status: 'pending', toDept: '', actualQty: null, checkedAt: '', checkedBy: '', checkedById: '', verifyStatus: '', verifiedBy: '', verifiedById: '', verifiedAt: '', verifyNote: '' });
+      Object.assign(a, { status: 'pending', toDept: '', actualQty: null, checkedAt: '', checkedBy: '', checkedById: '', verifyStatus: '', verifiedBy: '', verifiedById: '', verifiedAt: '', verifyNote: '', receiveStatus: '', receivedBy: '', receivedById: '', receivedAt: '', receiveApprovedBy: '', receiveApprovedById: '', receiveApprovedAt: '', receiveNote: '' });
       a.history.push({ t: now(), by: currentUser().name, text: 'Huỷ kết quả kiểm kê' });
       addLog(`Huỷ kết quả: ${a.code}`, a.code); save(); closeModal(); render(); break;
     }
@@ -1431,7 +1730,7 @@ document.addEventListener('click', async e => {
     case 'reset-results':
       if (!confirm('Đặt lại toàn bộ kết quả kiểm kê về "Chưa kiểm"? (Giữ danh sách tài sản, user và phân công)')) return;
       state.assets = state.assets.filter(a => !a.isNew);
-      state.assets.forEach(a => Object.assign(a, { status: 'pending', toDept: '', actualQty: null, condition: '', photo: '', hasPhoto: false, checkedAt: '', checkedBy: '', checkedById: '', verifyStatus: '', verifiedBy: '', verifiedById: '', verifiedAt: '', verifyNote: '', history: [] }));
+      state.assets.forEach(a => Object.assign(a, { status: 'pending', toDept: '', actualQty: null, condition: '', photo: '', hasPhoto: false, checkedAt: '', checkedBy: '', checkedById: '', verifyStatus: '', verifiedBy: '', verifiedById: '', verifiedAt: '', verifyNote: '', receiveStatus: '', receivedBy: '', receivedById: '', receivedAt: '', receiveApprovedBy: '', receiveApprovedById: '', receiveApprovedAt: '', receiveNote: '', history: [] }));
       state.log = []; save(); render(); toast('Đã làm lại'); break;
     case 'install': if (deferredInstall) { deferredInstall.prompt(); deferredInstall = null; } break;
   }
@@ -1439,6 +1738,7 @@ document.addEventListener('click', async e => {
 
 document.addEventListener('input', e => {
   if (e.target.id === 'searchBox') { ui.q = e.target.value; clearTimeout(ui._st); ui._st = setTimeout(() => { const l = $('#assetList'); if (l) l.innerHTML = invListHTML(); }, 150); }
+  if (e.target.id === 'oldSearch') { const l = $('#oldList'); if (l) l.innerHTML = renderOldAssetList(e.target.value); }
 });
 document.addEventListener('change', async e => {
   if (e.target.id === 'autoConfirm') ui.autoConfirm = e.target.checked;
