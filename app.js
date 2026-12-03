@@ -217,6 +217,21 @@ function stats(list) {
   return s;
 }
 const deptAssets = id => state.assets.filter(a => a.dept === id);
+const deptIncoming = id => state.assets.filter(a => a.status === 'transfer' && a.toDept === id);
+function deptProgress(id) {
+  const own = deptAssets(id);
+  const inc = deptIncoming(id);
+  const ds = stats(own);
+  const incDone = inc.filter(a => a.receiveStatus === 'checked' || a.receiveStatus === 'approved').length;
+  const incApproved = inc.filter(a => a.receiveStatus === 'approved').length;
+  const incNeed = inc.length - incApproved;
+  const workTotal = ds.total + inc.length;
+  const workDone = ds.done + incDone;
+  const workApproved = ds.vApproved + incApproved;
+  const pct = workTotal ? Math.round(workDone / workTotal * 100) : 0;
+  const vPct = workTotal ? Math.round(workApproved / workTotal * 100) : 0;
+  return { own, inc, ds, incDone, incApproved, incNeed, workTotal, workDone, workApproved, pct, vPct };
+}
 
 /* ---------------- Cloud sync (Firebase) ---------------- */
 const cloud = { status: 'init', ready: false, exists: null, assetHash: new Map(), photoSynced: new Map(), logIds: new Set(), metaHash: '', pending: false, fromCache: true, gotMeta: false, gotAssets: false };
@@ -466,9 +481,13 @@ function updateMini() { $('#miniProgress').textContent = stats(visibleAssets()).
 function go(view) { ui.view = view; render(); window.scrollTo(0, 0); }
 
 /* ---------------- Views ---------------- */
-function statusBar(s) {
-  if (!s.total) return '<div class="bar"></div>';
-  return `<div class="bar">${['confirmed', 'transfer', 'damaged_repair', 'damaged_liquidate', 'damaged_disposed', 'missing'].map(k => `<i style="width:${(s[k] || 0) / s.total * 100}%;background:${STATUS[k].color}"></i>`).join('')}</div>`;
+function statusBar(s, extraTotal = 0, extraDone = 0) {
+  const denom = s.total + extraTotal;
+  if (!denom) return '<div class="bar"></div>';
+  const segs = ['confirmed', 'transfer', 'damaged_repair', 'damaged_liquidate', 'damaged_disposed', 'missing']
+    .map(k => `<i style="width:${(s[k] || 0) / denom * 100}%;background:${STATUS[k].color}"></i>`).join('');
+  const incSeg = extraDone ? `<i style="width:${extraDone / denom * 100}%;background:#7c3aed"></i>` : '';
+  return `<div class="bar">${segs}${incSeg}</div>`;
 }
 
 function teamSummary(d) {
@@ -506,11 +525,11 @@ function viewDashboard() {
   </div>
   <div class="card" style="margin-top:12px">
     <div class="row between"><h3 style="margin:0">${isAdmin() ? 'Theo bộ phận' : 'Bộ phận được phân công'}</h3><button class="btn sm" data-nav="inventory">Kiểm kê ›</button></div>
-    ${depts.map(d => { const ds = stats(deptAssets(d.id)); return `
+    ${depts.map(d => { const p = deptProgress(d.id); return `
       <div style="margin-top:12px;cursor:pointer" data-action="open-dept" data-id="${d.id}">
-        <div class="row between"><b>${esc(d.name)}</b><span class="muted">Kiểm ${ds.done}/${ds.total} · Duyệt ${ds.vApproved}/${ds.total}</span></div>
+        <div class="row between"><b>${esc(d.name)}</b><span class="muted">Kiểm ${p.workDone}/${p.workTotal} · Duyệt ${p.workApproved}/${p.workTotal} (${p.pct}%)</span></div>
         <div class="muted" style="font-size:12px;margin:2px 0 4px">${esc(teamSummary(d))}</div>
-        ${statusBar(ds)}
+        ${statusBar(p.ds, p.inc.length, p.incApproved)}
       </div>`; }).join('') || '<div class="empty">Chưa được phân công bộ phận nào. Liên hệ Quản trị viên.</div>'}
     <div class="legend">${['confirmed', 'transfer', 'damaged_repair', 'damaged_liquidate', 'damaged_disposed', 'missing'].map(k => `<span><i class="dot" style="background:${STATUS[k].color}"></i>${STATUS[k].label}</span>`).join('')}</div>
   </div>
@@ -525,16 +544,14 @@ function viewInventory() {
   if (!ui.dept) {
     return `<h2>${isAdmin() ? 'Chọn bộ phận kiểm kê' : 'Danh sách được phân công'}</h2>
     ${depts.map(d => {
-      const dAssets = deptAssets(d.id);
-      const ds = stats(dAssets);
-      const outTargets = [...new Set(dAssets.filter(a => a.status === 'transfer' && a.toDept).map(a => deptName(a.toDept)))];
-      const incList = state.assets.filter(a => a.status === 'transfer' && a.toDept === d.id);
+      const p = deptProgress(d.id);
+      const { own: dAssets, inc: incList, ds, incNeed } = p;
       const inc = incList.length;
-      const incNeed = incList.filter(a => a.receiveStatus !== 'approved').length;
+      const outTargets = [...new Set(dAssets.filter(a => a.status === 'transfer' && a.toDept).map(a => deptName(a.toDept)))];
       const roleBadges = [canCheckDept(d.id) && !isAdmin() ? '<span class="badge role-checker">🔍 Kiểm</span>' : '', canVerifyDept(d.id) && !isAdmin() ? '<span class="badge role-verifier">✔️ Xác nhận</span>' : ''].filter(Boolean).join(' ');
       return `
       <div class="card dept-card" data-action="open-dept" data-id="${d.id}">
-        <div class="row between"><span class="name">🏢 ${esc(d.name)} ${roleBadges}</span><span class="badge" style="background:${ds.vPct === 100 && ds.total ? 'var(--green)' : 'var(--primary)'}">${ds.pct}%</span></div>
+        <div class="row between"><span class="name">🏢 ${esc(d.name)} ${roleBadges}</span><span class="badge" style="background:${p.vPct === 100 && p.workTotal ? 'var(--green)' : 'var(--primary)'}">${p.pct}%</span></div>
         <div class="dept-stats">
           <span class="dstat">📦 ${ds.total} tài sản</span>
           <span class="dstat ${ds.pending ? 'pending' : 'zero'}">⏳ ${ds.pending} chưa kiểm</span>
@@ -549,16 +566,15 @@ function viewInventory() {
           ${ds.vRejected ? `<span class="dstat rejected">↩️ ${ds.vRejected} kiểm lại</span>` : ''}
         </div>
         <div class="muted" style="font-size:12px;margin-bottom:8px">${esc(teamSummary(d))}</div>
-        ${statusBar(ds)}
+        ${statusBar(ds, inc, p.incApproved)}
       </div>`;
     }).join('') || '<div class="empty">Chưa có bộ phận nào được phân công cho bạn.</div>'}
     ${isAdmin() || depts.some(d => canCheckDept(d.id)) ? `<div class="fab-group"><button class="fab-item fab-old" data-action="pick-old-asset">📂 Lấy từ mã cũ</button><button class="fab-item fab-new" data-action="add-asset">＋ Bổ sung mã</button></div>` : ''}`;
   }
   const d = deptById(ui.dept);
   if (!d || !deptVisibleToUser(d)) { ui.dept = null; return viewInventory(); }
-  const all = deptAssets(d.id);
-  const ds = stats(all);
-  const incoming = state.assets.filter(a => a.status === 'transfer' && a.toDept === d.id);
+  const p = deptProgress(d.id);
+  const { own: all, inc: incoming, ds } = p;
   const canChk = canCheckDept(d.id);
   const canVer = canVerifyDept(d.id);
   const verifyPendingList = all.filter(a => a.verifyStatus === 'pending' && canVerifyAsset(a));
@@ -574,11 +590,11 @@ function viewInventory() {
   return `
   <div class="row between" style="margin-bottom:8px">
     <button class="btn sm ghost" data-action="back-depts">‹ Bộ phận</button>
-    <span class="muted">Kiểm ${ds.done}/${ds.total} · Duyệt ${ds.vApproved}/${ds.total}</span>
+    <span class="muted">Kiểm ${p.workDone}/${p.workTotal} · Duyệt ${p.workApproved}/${p.workTotal} (${p.pct}%)</span>
   </div>
   <div class="row between"><h2 style="margin:0">🏢 ${esc(d.name)}</h2>${isAdmin() ? `<button class="btn sm" data-action="assign-dept" data-id="${d.id}">👥 Phân công</button>` : ''}</div>
   <div class="muted" style="font-size:12px;margin:4px 0 8px">${esc(teamSummary(d))}</div>
-  ${statusBar(ds)}
+  ${statusBar(ds, incoming.length, p.incApproved)}
   <div class="row" style="margin-top:12px">
     <input id="searchBox" class="input" placeholder="🔍 Tìm mã, tên, vị trí..." value="${esc(ui.q)}" autocomplete="off" />
     <button class="btn" data-action="goto-scan" title="Quét mã">📷</button>
