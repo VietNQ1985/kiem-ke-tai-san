@@ -235,6 +235,7 @@ function deptProgress(id) {
 
 /* ---------------- Cloud sync (Firebase) ---------------- */
 const cloud = { status: 'init', ready: false, exists: null, assetHash: new Map(), photoSynced: new Map(), logIds: new Set(), metaHash: '', pending: false, fromCache: true, gotMeta: false, gotAssets: false };
+const hasFirebaseCfg = () => !!(window.FIREBASE_CONFIG && window.FIREBASE_CONFIG.apiKey);
 const cloudConfigured = () => !!(window.Cloud && window.Cloud.configured);
 function stable(o) {
   if (Array.isArray(o)) return '[' + o.map(stable).join(',') + ']';
@@ -312,8 +313,8 @@ function updateCloudBadge() {
   const b = $('#cloudBadge'); if (!b) return;
   if (!cloudConfigured()) { b.textContent = '📱'; b.title = 'Lưu nội bộ'; return; }
   if (!cloud.ready) b.textContent = '⏳☁️';
-  else if (!navigator.onLine || cloud.fromCache) b.textContent = cloud.pending ? '📴 chờ gửi' : '📴';
-  else b.textContent = cloud.pending ? '🔄☁️' : '☁️✓';
+  else if (!navigator.onLine) b.textContent = cloud.pending ? '📴 chờ gửi' : '📴';
+  else b.textContent = (cloud.pending || cloud.fromCache) ? '🔄☁️' : '☁️✓';
   b.title = 'Đồng bộ Firebase';
 }
 let remoteTimer;
@@ -360,7 +361,7 @@ function renderAuth() {
   stopScanner();
 
   // Connecting for the very first time without cached users
-  if (cloudConfigured() && !cloud.gotMeta && !state.users.length) {
+  if (hasFirebaseCfg() && !cloud.gotMeta && !state.users.length) {
     scr.innerHTML = `<div class="auth-card"><div class="auth-logo">📦</div><h2 class="auth-title">Kiểm Kê Tài Sản</h2>
       <p class="auth-sub">Đang kết nối dữ liệu dùng chung...</p>
       ${cloud.status === 'error' ? '<button class="btn primary block" onclick="location.reload()">Thử lại</button>' : ''}</div>`;
@@ -864,7 +865,7 @@ function viewSettings() {
 }
 
 /* ---------------- Modal & Workflows ---------------- */
-function openModal(html) { $('#modalBody').innerHTML = html; $('#modal').classList.remove('hidden'); document.body.style.overflow = 'hidden'; }
+function openModal(html) { $('#modalBody').innerHTML = html; $('#modal').classList.remove('hidden'); document.body.style.overflow = 'hidden'; const sh = $('.modal-sheet'); if (sh) sh.scrollTop = 0; }
 function closeModal() { $('#modal').classList.add('hidden'); $('#modalBody').innerHTML = ''; document.body.style.overflow = ''; if (ui.view === 'scan') resumeScanner(); }
 
 let editing = null;
