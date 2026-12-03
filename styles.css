@@ -321,3 +321,22 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 .rtab.active { background: var(--primary); border-color: var(--primary); color: #fff; }
 .dstat.disposed { background: #e7e5e4; color: #44403c; border-color: #a8a29e; }
 [data-theme="dark"] .dstat.disposed { background: #44403c66; color: #d6d3d1; border-color: #78716c; }
+
+/* Tap-friendly Tooltip & Help modal */
+.tip-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 19px; height: 19px; border-radius: 50%; margin-left: 5px;
+  font-size: 11px; font-weight: 800; vertical-align: middle; cursor: pointer;
+  background: var(--primary-soft); color: var(--primary); border: 1px solid var(--primary);
+  user-select: none;
+}
+.tip-pop {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(92px + var(--safe-bottom));
+  background: #1e293b; color: #f8fafc; padding: 12px 15px; border-radius: 13px; z-index: 80;
+  font-size: 13.5px; line-height: 1.45; max-width: min(92vw, 440px);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .4); border: 1px solid #334155;
+}
+.help-sec { border: 1px solid var(--border); border-radius: 11px; padding: 10px 12px; margin-bottom: 9px; background: var(--bg); }
+.help-sec summary { font-weight: 700; cursor: pointer; font-size: 14px; }
+.help-sec p, .help-sec ul { margin: 6px 0 0; font-size: 13.5px; padding-left: 18px; }
+.help-sec li { margin-bottom: 4px; }

@@ -343,6 +343,63 @@ function toast(msg, ms = 2200) {
   const el = $('#toast'); el.textContent = msg; el.classList.remove('hidden');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.add('hidden'), ms);
 }
+function tipBtn(text) {
+  return `<span class="tip-btn" data-action="tip" data-tip="${esc(text)}" title="${esc(text)}">?</span>`;
+}
+function showTip(text) {
+  let el = $('#tipPop');
+  if (!el) { el = document.createElement('div'); el.id = 'tipPop'; el.className = 'tip-pop'; document.body.appendChild(el); }
+  el.textContent = '💡 ' + text;
+  el.classList.remove('hidden');
+  clearTimeout(showTip._t);
+  showTip._t = setTimeout(() => el.classList.add('hidden'), 5200);
+}
+function openHelp() {
+  openModal(`
+    <div class="row between"><h3 style="margin:0">❓ Hướng dẫn sử dụng nhanh</h3><button class="btn sm ghost" data-action="close-modal">✕</button></div>
+    <p class="muted" style="margin:6px 0 10px">Chạm vào bất kỳ biểu tượng <b>(?)</b> nào trên màn hình để xem giải thích nhanh.</p>
+    <a class="btn primary block" href="Huong_Dan_Su_Dung_Kiem_Ke_Tai_San_Tentamus.docx" download style="text-decoration:none;margin-bottom:12px">📘 Tải file Word Hướng dẫn có hình (.docx)</a>
+    <details class="help-sec" open>
+      <summary>1. Quy trình kiểm kê 2 bước (Người kiểm → Người xác nhận)</summary>
+      <ul>
+        <li><b>Bước 1 (Người kiểm):</b> Chọn bộ phận → bấm <b>✅</b> để xác nhận nhanh, hoặc chạm vào tài sản để chọn tình trạng, nhập SL thực tế, chụp ảnh → <b>Lưu</b>. Mã chuyển sang <b>🕒 Chờ duyệt</b>.</li>
+        <li><b>Bước 2 (Người xác nhận):</b> Bấm nút <b>✔️</b> duyệt nhanh hoặc mở chi tiết để <b>✔️ Duyệt xác nhận</b> / <b>↩️ Trả lại kiểm lại</b> kèm lý do.</li>
+        <li>Hệ thống không cho 1 người tự kiểm rồi tự duyệt cùng 1 mã (trừ Admin).</li>
+      </ul>
+    </details>
+    <details class="help-sec">
+      <summary>2. Quy trình Điều chuyển 2 đầu (Chuyển đi ↔ Nhận)</summary>
+      <ul>
+        <li><b>Đầu chuyển đi:</b> Chọn <b>🔁 Điều chuyển</b> → chọn Bộ phận nhận → Người xác nhận đầu đi duyệt. <i>(Chưa tính 100% cho đến khi bên nhận duyệt xong).</i></li>
+        <li><b>Đầu nhận điều chuyển:</b> Vào mục <b>📥 Chuyển đến bộ phận này</b> (có nhãn tím <b>📥 NHẬN TỪ ...</b>) → Người kiểm bấm <b>📥 XN đã nhận</b> → Người xác nhận bấm <b>✔️ Duyệt nhận ĐC</b> (hoặc <b>❌ Từ chối</b>).</li>
+        <li>Khi <b>cả 2 đầu đều duyệt</b>, giao dịch mới tính <b>✅ Hoàn tất (Đúng)</b>.</li>
+      </ul>
+    </details>
+    <details class="help-sec">
+      <summary>3. Phân loại 3 mức Hư hỏng</summary>
+      <ul>
+        <li><b>🔧 HH chờ sửa chữa:</b> Hư hỏng còn sửa để dùng tiếp.</li>
+        <li><b>⚠️ HH chờ thanh lý:</b> Hư hỏng nặng, đề nghị thanh lý.</li>
+        <li><b>🗑️ HH đã thanh lý:</b> Đã thanh lý trên thực tế.</li>
+      </ul>
+    </details>
+    <details class="help-sec">
+      <summary>4. Bổ sung mã vs Lấy từ mã cũ</summary>
+      <ul>
+        <li><b>＋ Bổ sung mã:</b> Tạo mã mới hoàn toàn cho tài sản chưa có trong sổ sách (gắn nhãn <b>MỚI</b>).</li>
+        <li><b>📂 Lấy từ mã cũ:</b> Tìm thiết bị đã có mã ở bộ phận khác để <b>🔁 Điều chuyển về bộ phận đang kiểm</b> hoặc <b>📋 Nhân bản mã mới</b>.</li>
+      </ul>
+    </details>
+    <details class="help-sec">
+      <summary>5. Ý nghĩa màu sắc & biểu tượng</summary>
+      <ul>
+        <li><b>Vạch cam bên trái thẻ:</b> Chưa kiểm · <b>Vạch đỏ:</b> Bị trả lại kiểm lại / Từ chối nhận.</li>
+        <li><b>Vạch xanh dương:</b> Đã kiểm, đang chờ duyệt / chờ 2 đầu · <b>Vạch xanh lá:</b> Đã duyệt hoàn tất.</li>
+        <li><b>☁️✓:</b> Đã đồng bộ Firebase · <b>📴:</b> Mất mạng (vẫn kiểm được, có mạng tự gửi lên).</li>
+      </ul>
+    </details>
+  `);
+}
 function feedback(ok = true) {
   try { navigator.vibrate && navigator.vibrate(ok ? 60 : [80, 60, 80]); } catch {}
   try {
@@ -519,7 +576,7 @@ function viewDashboard() {
     <div class="row" style="margin-top:8px"><button class="btn sm primary" data-action="load-catalog">📥 Nạp danh mục Tentamus ngay</button></div></div>` : ''}
   <div class="grid-md-2">
     <div class="card">
-      <h3>Tiến độ kiểm kê</h3>
+      <h3>Tiến độ kiểm kê ${tipBtn('Tỷ lệ % tài sản đã kiểm và đã được duyệt hoàn tất. Mã điều chuyển chỉ tính hoàn tất khi cả bên giao và bên nhận đều đã duyệt.')}</h3>
       <div class="ring" style="background:conic-gradient(${ringColor} ${s.pct * 3.6}deg, var(--border) 0)"><span>${s.pct}%</span></div>
       <p class="muted" style="text-align:center;margin:8px 0 0">Đã kiểm: <b>${s.done}/${s.total}</b> · Đã duyệt: <b style="color:var(--green)">${s.vApproved}/${s.total} (${s.vPct}%)</b></p>
     </div>
@@ -552,7 +609,7 @@ function viewDashboard() {
 function viewInventory() {
   const depts = visibleDepts();
   if (!ui.dept) {
-    return `<h2>${isAdmin() ? 'Chọn bộ phận kiểm kê' : 'Danh sách được phân công'}</h2>
+    return `<h2>${isAdmin() ? 'Chọn bộ phận kiểm kê' : 'Danh sách được phân công'} ${tipBtn('Bộ phận chỉ đạt 100% màu xanh khi tất cả tài sản gốc, mã chuyển đi (đã duyệt 2 đầu) và mã chuyển đến đều hoàn tất.')}</h2>
     ${depts.map(d => {
       const p = deptProgress(d.id);
       const { own: dAssets, inc: incList, ds, incNeed } = p;
@@ -790,7 +847,7 @@ function viewReport() {
     </div>`;
   }
 
-  return `<h2>📑 Báo cáo</h2>
+  return `<h2>📑 Báo cáo ${tipBtn('Chọn từng tab để xem báo cáo Tổng hợp (gồm mã chuyển đến), Điều chuyển 2 đầu, 3 nhóm Hư hỏng, Bổ sung mã, Thiếu/Lệch SL. Có nút In riêng và Xuất Excel 11 sheet.')}</h2>
   <div class="rtabs">${tabs.map(([k, l]) => `<button class="rtab ${ui.reportTab === k ? 'active' : ''}" data-action="report-tab" data-tab="${k}">${l}</button>`).join('')}</div>
   ${body}
   <div class="card">
@@ -945,7 +1002,7 @@ function openAsset(code) {
     ${verifyBlock}
     ${receiveBlock}
     ${canChk ? `
-      <label class="lbl">Kết quả kiểm kê (Bước 1: Người kiểm)</label>
+      <label class="lbl">Kết quả kiểm kê (Bước 1: Người kiểm) ${tipBtn('Chọn kết quả thực tế. Hư hỏng chia 3 mức: Chờ sửa chữa, Chờ thanh lý, Đã thanh lý. Điều chuyển cần duyệt đủ 2 đầu.')}</label>
       <div class="status-grid" id="statusGrid">
         ${['confirmed', 'transfer', 'damaged_repair', 'damaged_liquidate', 'damaged_disposed', 'missing'].map(k => `<button class="status-opt ${editing.status === k ? 'sel' : ''}" style="color:${STATUS[k].color}" data-action="pick-status" data-s="${k}">${STATUS[k].icon} ${STATUS[k].label}</button>`).join('')}
       </div>
@@ -1590,6 +1647,8 @@ document.addEventListener('click', async e => {
     case 'do-setup': await doSetup(); break;
     case 'do-login': await doLogin(); break;
     case 'logout': doLogout(); break;
+    case 'open-help': openHelp(); break;
+    case 'tip': e.stopPropagation(); showTip(el.dataset.tip || ''); break;
     case 'toggle-theme': state.theme = state.theme === 'dark' ? 'light' : 'dark'; saveLocal(); render(); break;
     case 'close-modal': closeModal(); break;
     case 'open-dept': ui.dept = id; ui.filter = 'all'; ui.q = ''; go('inventory'); break;
