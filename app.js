@@ -213,7 +213,7 @@ function stats(list) {
   });
   s.done = s.total - s.pending;
   s.pct = s.total ? Math.round(s.done / s.total * 100) : 0;
-  s.vPct = s.total ? Math.round(s.vApproved / s.total * 100) : 0;
+  s.vPct = s.total ? Math.min(s.vApproved === s.total ? 100 : 99, Math.round(s.vApproved / s.total * 100)) : 0;
   return s;
 }
 const deptAssets = id => state.assets.filter(a => a.dept === id);
@@ -230,7 +230,7 @@ function deptProgress(id) {
   const workDone = ownCompleted + incApproved;
   const workApproved = ds.vApproved + incApproved;
   const pct = workTotal ? Math.round(workDone / workTotal * 100) : 0;
-  const vPct = workTotal ? Math.round(workApproved / workTotal * 100) : 0;
+  const vPct = workTotal ? Math.min(workApproved === workTotal ? 100 : 99, Math.round(workApproved / workTotal * 100)) : 0;
   return { own, inc, ds, incApproved, incNeed, workTotal, workDone, workApproved, pct, vPct };
 }
 
@@ -570,14 +570,14 @@ function viewDashboard() {
   const list = visibleAssets();
   const s = stats(list);
   const depts = visibleDepts();
-  const ringColor = s.pct === 100 ? 'var(--green)' : 'var(--primary)';
+  const ringColor = s.vApproved === s.total && s.total > 0 ? 'var(--green)' : 'var(--primary)';
   return `
   ${isAdmin() && window.SEED_CATALOG && state.assets.length < 200 ? `<div class="card" style="border-color:var(--primary)"><b>📥 Danh mục TSCĐ Tentamus (258 tài sản · 31 bộ phận) đã sẵn sàng!</b><div class="muted">Bấm nút bên dưới để nạp toàn bộ danh mục và bộ phận lên hệ thống (giữ nguyên tài khoản người dùng).</div>
     <div class="row" style="margin-top:8px"><button class="btn sm primary" data-action="load-catalog">📥 Nạp danh mục Tentamus ngay</button></div></div>` : ''}
   <div class="grid-md-2">
     <div class="card">
       <h3>Tiến độ kiểm kê ${tipBtn('Tỷ lệ % tài sản đã kiểm và đã được duyệt hoàn tất. Mã điều chuyển chỉ tính hoàn tất khi cả bên giao và bên nhận đều đã duyệt.')}</h3>
-      <div class="ring" style="background:conic-gradient(${ringColor} ${s.pct * 3.6}deg, var(--border) 0)"><span>${s.pct}%</span></div>
+      <div class="ring" style="background:conic-gradient(${ringColor} ${s.vPct * 3.6}deg, var(--border) 0)"><span>${s.vPct}%</span></div>
       <p class="muted" style="text-align:center;margin:8px 0 0">Đã kiểm: <b>${s.done}/${s.total}</b> · Đã duyệt: <b style="color:var(--green)">${s.vApproved}/${s.total} (${s.vPct}%)</b></p>
     </div>
     <div class="card">
@@ -594,7 +594,7 @@ function viewDashboard() {
     <div class="row between"><h3 style="margin:0">${isAdmin() ? 'Theo bộ phận' : 'Bộ phận được phân công'}</h3><button class="btn sm" data-nav="inventory">Kiểm kê ›</button></div>
     ${depts.map(d => { const p = deptProgress(d.id); return `
       <div style="margin-top:12px;cursor:pointer" data-action="open-dept" data-id="${d.id}">
-        <div class="row between"><b>${esc(d.name)}</b><span class="muted">Kiểm ${p.workDone}/${p.workTotal} · Duyệt ${p.workApproved}/${p.workTotal} (${p.pct}%)</span></div>
+        <div class="row between"><b>${esc(d.name)}</b><span class="muted">Kiểm ${p.workDone}/${p.workTotal} · Duyệt ${p.workApproved}/${p.workTotal} (${p.vPct}%)</span></div>
         <div class="muted" style="font-size:12px;margin:2px 0 4px">${esc(teamSummary(d))}</div>
         ${statusBar(p.ds, p.inc.length, p.incApproved)}
       </div>`; }).join('') || '<div class="empty">Chưa được phân công bộ phận nào. Liên hệ Quản trị viên.</div>'}
@@ -618,7 +618,7 @@ function viewInventory() {
       const roleBadges = [canCheckDept(d.id) && !isAdmin() ? '<span class="badge role-checker">🔍 Kiểm</span>' : '', canVerifyDept(d.id) && !isAdmin() ? '<span class="badge role-verifier">✔️ Xác nhận</span>' : ''].filter(Boolean).join(' ');
       return `
       <div class="card dept-card" data-action="open-dept" data-id="${d.id}">
-        <div class="row between"><span class="name">🏢 ${esc(d.name)} ${roleBadges}</span><span class="badge" style="background:${p.vPct === 100 && p.workTotal ? 'var(--green)' : 'var(--primary)'}">${p.pct}%</span></div>
+        <div class="row between"><span class="name">🏢 ${esc(d.name)} ${roleBadges}</span><span class="badge" style="background:${p.workApproved === p.workTotal && p.workTotal ? 'var(--green)' : 'var(--primary)'}">${p.vPct}%</span></div>
         <div class="dept-stats">
           <span class="dstat">📦 ${ds.total} tài sản</span>
           <span class="dstat ${ds.pending ? 'pending' : 'zero'}">⏳ ${ds.pending} chưa kiểm</span>
@@ -657,7 +657,7 @@ function viewInventory() {
   return `
   <div class="row between" style="margin-bottom:8px">
     <button class="btn sm ghost" data-action="back-depts">‹ Bộ phận</button>
-    <span class="muted">Kiểm ${p.workDone}/${p.workTotal} · Duyệt ${p.workApproved}/${p.workTotal} (${p.pct}%)</span>
+    <span class="muted">Kiểm ${p.workDone}/${p.workTotal} · Duyệt ${p.workApproved}/${p.workTotal} (${p.vPct}%)</span>
   </div>
   <div class="row between"><h2 style="margin:0">🏢 ${esc(d.name)}</h2>${isAdmin() ? `<button class="btn sm" data-action="assign-dept" data-id="${d.id}">👥 Phân công</button>` : ''}</div>
   <div class="muted" style="font-size:12px;margin:4px 0 8px">${esc(teamSummary(d))}</div>
@@ -787,7 +787,7 @@ function viewReport() {
       <h3>📊 Tổng hợp theo bộ phận (gồm cả mã chuyển đến)</h3>
       <div class="table-wrap"><table class="tbl">
         <thead><tr><th>Bộ phận</th><th>Gốc</th><th>📥 Chuyển đến</th><th>Hoàn tất</th><th>✅</th><th>📤 Đi (Xong)</th><th>🔧 Chờ sửa</th><th>⚠️ Chờ TL</th><th>🗑️ Đã TL</th><th>❌</th><th>🆕</th></tr></thead>
-        <tbody>${rows.map(({ d, p }) => { const s = p.ds; return `<tr><td><b>${esc(d.name)}</b></td><td>${s.total}</td><td>${p.inc.length ? `<b style="color:#7c3aed">${p.inc.length}</b> (${p.incApproved}✓)` : '0'}</td><td style="color:${p.vPct === 100 && p.workTotal ? 'var(--green)' : 'var(--primary)'}"><b>${p.workApproved}/${p.workTotal} (${p.pct}%)</b></td><td>${s.confirmed}</td><td>${s.transfer}${s.transfer ? ` (${s.transferDone}✓)` : ''}</td><td>${s.damaged_repair}</td><td>${s.damaged_liquidate}</td><td>${s.damaged_disposed}</td><td>${s.missing}</td><td>${s.isNew}</td></tr>`; }).join('')}
+        <tbody>${rows.map(({ d, p }) => { const s = p.ds; return `<tr><td><b>${esc(d.name)}</b></td><td>${s.total}</td><td>${p.inc.length ? `<b style="color:#7c3aed">${p.inc.length}</b> (${p.incApproved}✓)` : '0'}</td><td style="color:${p.workApproved === p.workTotal && p.workTotal ? 'var(--green)' : 'var(--primary)'}"><b>${p.workApproved}/${p.workTotal} (${p.vPct}%)</b></td><td>${s.confirmed}</td><td>${s.transfer}${s.transfer ? ` (${s.transferDone}✓)` : ''}</td><td>${s.damaged_repair}</td><td>${s.damaged_liquidate}</td><td>${s.damaged_disposed}</td><td>${s.missing}</td><td>${s.isNew}</td></tr>`; }).join('')}
         <tr style="font-weight:700"><td>TỔNG</td><td>${t.total}</td><td>${totalInc} (${totalIncDone}✓)</td><td style="color:var(--green)">${t.vApproved}/${t.total}</td><td>${t.confirmed}</td><td>${t.transfer} (${t.transferDone}✓)</td><td>${t.damaged_repair}</td><td>${t.damaged_liquidate}</td><td>${t.damaged_disposed}</td><td>${t.missing}</td><td>${t.isNew}</td></tr></tbody>
       </table></div>
     </div>`;
@@ -1499,11 +1499,13 @@ function exportExcel() {
     XLSX.utils.book_append_sheet(wb, ws, name);
   };
   const depts = visibleDepts();
-  const summary = depts.map(d => { const p = deptProgress(d.id), s = p.ds; return { 'Mã bộ phận': d.name, 'Người kiểm': (d.checkers || []).map(userName).join(', '), 'Người xác nhận': (d.verifiers || []).map(userName).join(', '), 'TS gốc': s.total, '📥 Chuyển đến': p.inc.length, '📥 Đã duyệt nhận': p.incApproved, 'Tổng việc': p.workTotal, 'Hoàn tất (%)': p.pct, 'Xác nhận': s.confirmed, '📤 Chuyển đi': s.transfer, '📤 ĐC xong 2 đầu': s.transferDone, 'HH chờ sửa chữa': s.damaged_repair, 'HH chờ thanh lý': s.damaged_liquidate, 'HH đã thanh lý': s.damaged_disposed, 'Không tìm thấy': s.missing, 'Bổ sung mới': s.isNew }; });
-  const t = stats(visibleAssets());
-  const totalInc = visibleAssets().filter(a => a.status === 'transfer' && a.toDept).length;
-  const totalIncDone = visibleAssets().filter(a => a.status === 'transfer' && a.receiveStatus === 'approved').length;
-  summary.push({ 'Mã bộ phận': 'TỔNG CỘNG', 'Người kiểm': '', 'Người xác nhận': '', 'TS gốc': t.total, '📥 Chuyển đến': totalInc, '📥 Đã duyệt nhận': totalIncDone, 'Tổng việc': t.total + totalInc, 'Hoàn tất (%)': t.vPct, 'Xác nhận': t.confirmed, '📤 Chuyển đi': t.transfer, '📤 ĐC xong 2 đầu': t.transferDone, 'HH chờ sửa chữa': t.damaged_repair, 'HH chờ thanh lý': t.damaged_liquidate, 'HH đã thanh lý': t.damaged_disposed, 'Không tìm thấy': t.missing, 'Bổ sung mới': t.isNew });
+  const summary = depts.map(d => { const p = deptProgress(d.id), s = p.ds; return { 'Mã bộ phận': d.name, 'Người kiểm': (d.checkers || []).map(userName).join(', '), 'Người xác nhận': (d.verifiers || []).map(userName).join(', '), 'TS gốc': s.total, '📥 Chuyển đến': p.inc.length, '📥 Đã duyệt nhận': p.incApproved, 'Tổng việc': p.workTotal, 'Hoàn tất (%)': p.vPct, 'Xác nhận': s.confirmed, '📤 Chuyển đi': s.transfer, '📤 ĐC xong 2 đầu': s.transferDone, 'HH chờ sửa chữa': s.damaged_repair, 'HH chờ thanh lý': s.damaged_liquidate, 'HH đã thanh lý': s.damaged_disposed, 'Không tìm thấy': s.missing, 'Bổ sung mới': s.isNew }; });
+  const progress = depts.map(d => deptProgress(d.id));
+  const totalWork = progress.reduce((sum, p) => sum + p.workTotal, 0);
+  const totalApproved = progress.reduce((sum, p) => sum + p.workApproved, 0);
+  const totalPct = totalWork ? Math.min(totalApproved === totalWork ? 100 : 99, Math.round(totalApproved / totalWork * 100)) : 0;
+  const sum = key => summary.reduce((n, row) => n + row[key], 0);
+  summary.push({ 'Mã bộ phận': 'TỔNG CỘNG', 'Người kiểm': '', 'Người xác nhận': '', 'TS gốc': sum('TS gốc'), '📥 Chuyển đến': sum('📥 Chuyển đến'), '📥 Đã duyệt nhận': sum('📥 Đã duyệt nhận'), 'Tổng việc': totalWork, 'Hoàn tất (%)': totalPct, 'Xác nhận': sum('Xác nhận'), '📤 Chuyển đi': sum('📤 Chuyển đi'), '📤 ĐC xong 2 đầu': sum('📤 ĐC xong 2 đầu'), 'HH chờ sửa chữa': sum('HH chờ sửa chữa'), 'HH chờ thanh lý': sum('HH chờ thanh lý'), 'HH đã thanh lý': sum('HH đã thanh lý'), 'Không tìm thấy': sum('Không tìm thấy'), 'Bổ sung mới': sum('Bổ sung mới') });
   const sorted = [...visibleAssets()].sort((a, b) => deptName(a.dept).localeCompare(deptName(b.dept)) || a.code.localeCompare(b.code));
   add('Tổng hợp', summary);
   add('Chi tiết', sorted.map(row));
@@ -1570,7 +1572,7 @@ function printDept(ids) {
       <div class="p-center"><i>${esc(state.session.name)} — Ngày ${today.getDate()} tháng ${today.getMonth() + 1} năm ${today.getFullYear()}</i></div>
       <table class="p-table"><thead><tr><th>STT</th><th>Mã TS / Nguồn</th><th>Mã Lab</th><th>Tên tài sản</th><th>SL sổ</th><th>SL thực</th><th>Kết quả</th><th>Người kiểm / XN nhận</th><th>Người duyệt</th><th>Ghi chú</th></tr></thead>
       <tbody>${ownRows}${incRows}</tbody></table>
-      <p>TS gốc: <b>${s.total}</b> · <b>📥 Chuyển đến: ${incList.length}</b> (đã duyệt nhận: ${p.incApproved}) · Hoàn tất: <b>${p.workApproved}/${p.workTotal} (${p.pct}%)</b> — Xác nhận: ${s.confirmed}; 📤 Chuyển đi: ${s.transfer} (xong 2 đầu: ${s.transferDone}); HH chờ sửa: ${s.damaged_repair}; HH chờ thanh lý: ${s.damaged_liquidate}; HH đã thanh lý: ${s.damaged_disposed}; Không tìm thấy: ${s.missing}; Bổ sung mới: ${s.isNew}.</p>
+      <p>TS gốc: <b>${s.total}</b> · <b>📥 Chuyển đến: ${incList.length}</b> (đã duyệt nhận: ${p.incApproved}) · Hoàn tất: <b>${p.workApproved}/${p.workTotal} (${p.vPct}%)</b> — Xác nhận: ${s.confirmed}; 📤 Chuyển đi: ${s.transfer} (xong 2 đầu: ${s.transferDone}); HH chờ sửa: ${s.damaged_repair}; HH chờ thanh lý: ${s.damaged_liquidate}; HH đã thanh lý: ${s.damaged_disposed}; Không tìm thấy: ${s.missing}; Bổ sung mới: ${s.isNew}.</p>
       <div class="p-sign">
         <div><b>Trưởng bộ phận</b><br><i>(Ký, ghi rõ họ tên)</i></div>
         <div><b>Người kiểm kê</b><br><i>(Ký, ghi rõ họ tên)</i><br><br><br><br>${esc(chkNames)}</div>
