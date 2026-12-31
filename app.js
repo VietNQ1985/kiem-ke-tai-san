@@ -461,7 +461,7 @@ function renderAuth() {
 
   // Connecting for the very first time without cached users
   if (hasFirebaseCfg() && !cloud.gotMeta && !state.users.length) {
-    scr.innerHTML = `<div class="auth-card"><div class="auth-logo">📦</div><h2 class="auth-title">Kiểm Kê Tài Sản</h2>
+    scr.innerHTML = `<div class="auth-card"><div class="auth-logo"><img src="tentamus-logo.png" width="249" height="65" alt="Tentamus"></div><h2 class="auth-title">Kiểm kê tài sản cố định</h2>
       <p class="auth-sub">Đang kết nối dữ liệu dùng chung...</p>
       ${cloud.status === 'error' ? '<button class="btn primary block" onclick="location.reload()">Thử lại</button>' : ''}</div>`;
     return true;
@@ -470,7 +470,7 @@ function renderAuth() {
   // First-time Admin setup
   if (!state.users.length) {
     scr.innerHTML = `<div class="auth-card">
-      <div class="auth-logo">🛡️</div>
+      <div class="auth-logo"><img src="tentamus-logo.png" width="249" height="65" alt="Tentamus"></div>
       <h2 class="auth-title">Thiết lập lần đầu</h2>
       <p class="auth-sub">Tạo tài khoản <b>Quản trị (Admin)</b> cho hệ thống kiểm kê</p>
       <label class="lbl">Tên đơn vị / Công ty</label>
@@ -488,8 +488,8 @@ function renderAuth() {
 
   // Standard Login screen
   scr.innerHTML = `<div class="auth-card">
-    <div class="auth-logo">📦</div>
-    <h2 class="auth-title">${esc(state.session.name)}</h2>
+    <div class="auth-logo"><img src="tentamus-logo.png" width="249" height="65" alt="Tentamus"></div>
+    <h2 class="auth-title">Kiểm kê tài sản cố định</h2>
     <p class="auth-sub">${esc(state.session.org)}</p>
     <label class="lbl">Tên đăng nhập</label>
     <input id="loginUser" class="input" autocapitalize="off" autocomplete="username" placeholder="Nhập tên đăng nhập" />
