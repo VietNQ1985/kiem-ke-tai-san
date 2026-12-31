@@ -63,20 +63,8 @@ async function hashPass(salt, pass) {
 }
 
 function emptyState() {
-  const sc = window.SEED_CATALOG;
   const y = new Date().getFullYear();
-  return { version: 2, session: { name: sc ? sc.sessionName : `Kiểm kê tài sản cuối năm ${y}`, year: y, org: sc ? sc.org : 'CÔNG TY TNHH TENTAMUS VIỆT NAM' }, users: [], departments: [], assets: [], log: [], isSample: false, theme: 'light' };
-}
-
-function catalogData() {
-  const sc = window.SEED_CATALOG;
-  if (!sc) return { departments: [], assets: [] };
-  const depts = sc.departments.map((name, i) => ({ id: 'bp_' + String(i + 1).padStart(2, '0'), name, checkers: [], verifiers: [] }));
-  const map = new Map(depts.map(d => [d.name, d.id]));
-  const assets = sc.assets.map(([code, codeHC, codeLab, name, category, qty, buyDate, deptCode]) =>
-    newAsset({ code, codeHC, codeLab, name, category, qty, buyDate, dept: map.get(deptCode) || '' })
-  );
-  return { departments: depts, assets };
+  return { version: 2, session: { name: `Kiểm kê tài sản cuối năm ${y}`, year: y, org: 'CÔNG TY TNHH TENTAMUS VIỆT NAM' }, users: [], departments: [], assets: [], log: [], isSample: false, theme: 'light' };
 }
 
 function normalizeAsset(a) {
@@ -444,7 +432,6 @@ function renderAuth() {
       <input id="setupUser" class="input" value="admin" autocapitalize="off" autocomplete="username" />
       <label class="lbl">Mật khẩu (≥ 4 ký tự) *</label>
       <input id="setupPass" class="input" type="password" autocomplete="new-password" />
-      <label class="switch" style="margin-top:12px"><input type="checkbox" id="setupSample" checked /><span>Nạp sẵn danh mục TSCĐ Tentamus (258 tài sản, 31 bộ phận)</span></label>
       <button class="btn primary block" data-action="do-setup" style="margin-top:14px">🚀 Khởi tạo hệ thống</button>
     </div>`;
     return true;
@@ -476,12 +463,6 @@ async function doSetup() {
   const admin = { id: uid(), username, name, role: 'admin', salt, passHash, active: true, createdAt: now() };
   state.session.org = org;
   state.users = [admin];
-  if ($('#setupSample').checked) {
-    const sm = catalogData();
-    state.departments = sm.departments;
-    state.assets = sm.assets;
-    state.isSample = false;
-  }
   saveAuth({ userId: admin.id, username: admin.username, passHash });
   addLog(`Khởi tạo hệ thống (Admin: ${admin.name})`);
   if (cloudConfigured()) {
@@ -576,8 +557,6 @@ function viewDashboard() {
   const depts = visibleDepts();
   const ringColor = s.vApproved === s.total && s.total > 0 ? 'var(--green)' : 'var(--primary)';
   return `
-  ${isAdmin() && window.SEED_CATALOG && state.assets.length < 200 ? `<div class="card" style="border-color:var(--primary)"><b>📥 Danh mục TSCĐ Tentamus (258 tài sản · 31 bộ phận) đã sẵn sàng!</b><div class="muted">Bấm nút bên dưới để nạp toàn bộ danh mục và bộ phận lên hệ thống (giữ nguyên tài khoản người dùng).</div>
-    <div class="row" style="margin-top:8px"><button class="btn sm primary" data-action="load-catalog">📥 Nạp danh mục Tentamus ngay</button></div></div>` : ''}
   <div class="grid-md-2">
     <div class="card">
       <h3>Tiến độ kiểm kê ${tipBtn('Tỷ lệ % tài sản đã kiểm và đã được duyệt hoàn tất. Mã điều chuyển chỉ tính hoàn tất khi cả bên giao và bên nhận đều đã duyệt.')}</h3>
@@ -915,7 +894,6 @@ function viewSettings() {
   <div class="card">
     <h3>Nhập danh sách tài sản (Excel / CSV)</h3>
     <p class="muted" style="margin-top:0">Hỗ trợ trực tiếp file Báo cáo danh mục TSCĐ của công ty hoặc file Excel/CSV có cột: <b>Mã tài sản, Mã tài sản - HC, Mã tài sản - Lab, Tên tài sản, Loại tài sản, Số lượng, Ngày mua, Mã bộ phận, Nguyên giá, Giá trị còn lại</b>. Hai cột tiền dùng số nguyên VNĐ. Người xác nhận xem trực tiếp trong chi tiết tài sản. Quyền hiển thị chỉ áp dụng trên giao diện, dữ liệu đồng bộ và bản sao lưu có chứa giá trị tiền.</p>
-    ${window.SEED_CATALOG ? '<button class="btn block blue" data-action="load-catalog" style="margin-bottom:8px">📥 Nạp danh mục Tentamus (258 TSCĐ · 31 bộ phận)</button>' : ''}
     <button class="btn block" data-action="template">📄 Tải file Excel mẫu</button>
     <div class="grid2" style="margin-top:8px">
       <button class="btn primary" data-action="import-replace">📥 Nhập (thay thế)</button>
@@ -1812,18 +1790,6 @@ document.addEventListener('click', async e => {
     case 'template': downloadTemplate(); break;
     case 'import-replace': importExcel(true); break;
     case 'import-append': importExcel(false); break;
-    case 'load-catalog': {
-      if (!isAdmin() || !window.SEED_CATALOG) return;
-      if (!confirm(`Nạp toàn bộ danh mục ${window.SEED_CATALOG.org} (${window.SEED_CATALOG.assets.length} TSCĐ và ${window.SEED_CATALOG.departments.length} bộ phận)?\nTài khoản người dùng vẫn được giữ nguyên.`)) return;
-      const sm = catalogData();
-      state.session.org = window.SEED_CATALOG.org;
-      state.session.name = window.SEED_CATALOG.sessionName;
-      state.departments = sm.departments;
-      state.assets = sm.assets;
-      state.isSample = false; ui.dept = null;
-      addLog(`Nạp danh mục Tentamus (${sm.assets.length} TSCĐ, ${sm.departments.length} bộ phận)`);
-      save(); render(); toast(`📥 Đã nạp ${sm.assets.length} tài sản và ${sm.departments.length} bộ phận!`, 4000); break;
-    }
     case 'save-session':
       state.session.org = $('#setOrg').value.trim(); state.session.name = $('#setName').value.trim() || 'Kiểm kê tài sản';
       save(); render(); toast('Đã lưu'); break;
