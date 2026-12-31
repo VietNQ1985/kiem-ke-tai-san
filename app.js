@@ -255,7 +255,13 @@ function cloudSync() {
   });
   [...cloud.assetHash.keys()].forEach(k => { if (!seen.has(k)) { ops.push(['del', 'assets', k]); ops.push(['del', 'photos', k]); cloud.assetHash.delete(k); cloud.photoSynced.delete(k); } });
   state.log.forEach(l => { if (!cloud.logIds.has(l.id)) { ops.push(['set', 'log', l.id, l]); cloud.logIds.add(l.id); } });
-  if (ops.length) { cloud.pending = true; updateCloudBadge(); C.commit(ops); }
+  if (ops.length) {
+    cloud.writes=(cloud.writes||0)+1; updateCloudBadge();
+    C.commit(ops).catch(e=>{
+      cloud.status='error';
+      toast('Ghi dữ liệu lỗi: '+(e.code||e.message),6000);
+    }).finally(()=>{cloud.writes--;updateCloudBadge()});
+  }
 }
 
 function cloudConnect() {
@@ -290,10 +296,21 @@ function cloudConnect() {
       });
       cloud.pending = meta.hasPendingWrites; cloud.fromCache = meta.fromCache;
       cloud.gotAssets = true; cloudMaybeReady(); remoteRender();
+      clearTimeout(cloud.checkTimer);
+      if (meta.fromCache && navigator.onLine) cloud.checkTimer=setTimeout(confirmServerAssets,4500);
     },
     log: list => { state.log = list; list.forEach(l => cloud.logIds.add(l.id)); remoteRender(); },
     error: e => { cloud.status = 'error'; toast('☁️ Lỗi đồng bộ: ' + (e.code || e.message), 4000); updateCloudBadge(); render(); },
   }).catch(e => { cloud.status = 'error'; toast('☁️ Không kết nối được: ' + (e.code || e.message), 4000); render(); });
+}
+async function confirmServerAssets(){
+  if(!cloud.fromCache || !window.Cloud?.confirmAssets || !cloud.ready) return;
+  try {
+    const rows=await window.Cloud.confirmAssets();
+    if(rows && rows.length===cloud.assetHash.size && rows.every(a=>cloud.assetHash.get(window.Cloud.key(a.code))===stable(a))){
+      cloud.fromCache=false;updateCloudBadge();
+    }
+  } catch { updateCloudBadge(); }
 }
 function cloudMaybeReady() {
   if (!cloud.ready && cloud.gotMeta && cloud.gotAssets && cloud.exists) { cloud.ready = true; saveLocal(); }
@@ -304,7 +321,7 @@ function updateCloudBadge() {
   if (!cloudConfigured()) { b.textContent = '📱'; b.title = 'Lưu nội bộ'; return; }
   if (!cloud.ready) b.textContent = '⏳☁️';
   else if (!navigator.onLine) b.textContent = cloud.pending ? '📴 chờ gửi' : '📴';
-  else b.textContent = (cloud.pending || cloud.fromCache) ? '🔄☁️' : '☁️✓';
+  else b.textContent = (cloud.pending || cloud.writes || cloud.fromCache) ? '🔄☁️' : '☁️✓';
   b.title = 'Đồng bộ Firebase';
 }
 let remoteTimer;

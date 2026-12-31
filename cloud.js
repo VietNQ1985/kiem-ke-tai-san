@@ -137,6 +137,7 @@ if (!cfg || !cfg.apiKey) {
     // ops: [ ['set'|'del', sub, id, data] ], sub: 'assets'|'log'|'photos'|'' (session doc)
     async commit(ops) {
       if (!sid || !ops.length) return;
+      const commits=[];
       for (let i = 0; i < ops.length; i += 400) {
         const batch = writeBatch(db);
         batch.update(sessionRef(sid),{revision:fs.increment(1)});
@@ -145,8 +146,15 @@ if (!cfg || !cfg.apiKey) {
           if (op === 'del') batch.delete(ref);
           else batch.set(ref, sub ? data : { ...data, updatedAt: serverTimestamp() }, sub ? {} : { merge: true });
         });
-        batch.commit().catch(e => window.dispatchEvent(new CustomEvent('cloud-error', { detail: e })));
+        commits.push(batch.commit());
       }
+      await Promise.all(commits);
+    },
+
+    async confirmAssets() {
+      const snap = await fs.getDocsFromServer(collection(db,'sessions',sid,'assets'));
+      if (snap.metadata.hasPendingWrites || snap.metadata.fromCache) return null;
+      return snap.docs.map(d=>d.data());
     },
 
     async getPhoto(code) {

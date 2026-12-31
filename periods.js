@@ -164,7 +164,8 @@ async function periodAction(act,id){
     if(act==='close'&&!periods.closed){
       const s=stats(state.assets);
       if(periods.history.some(p=>norm(p.name)===norm(state.session.name))) throw Error('Tên đợt bị trùng. Hãy đổi tên trong Cài đặt.');
-      if(!s.total||!navigator.onLine||cloud.fromCache) throw Error('Cần danh mục tài sản và kết nối Firebase để chốt.');
+      if(cloud.fromCache && navigator.onLine){toast('Đang đối chiếu dữ liệu với Firebase…');await confirmServerAssets()}
+      if(!s.total||!navigator.onLine||cloud.fromCache||cloud.status==='error') throw Error('Cần danh mục tài sản và kết nối Firebase để chốt.');
       if(!confirm('Chốt “'+state.session.name+'” cho tất cả thiết bị?\n'+s.total+' tài sản, '+s.pending+' chưa kiểm, '+(s.total-s.vApproved)+' chưa hoàn tất duyệt.\nHãy đảm bảo mọi máy đã đồng bộ. Đợt đã chốt chỉ xem, không sửa được.')) return;
       toast('Đang lưu đợt và kiểm tra ảnh…',60000);
       await window.Cloud.closePeriod(user.name,s.total,(n,total)=>toast('Đang lưu dữ liệu và ảnh '+n+'/'+total,60000));
