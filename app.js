@@ -106,7 +106,7 @@ function saveLocal() {
   try { localStorage.setItem(LS_KEY, JSON.stringify(state)); }
   catch { toast('⚠️ Bộ nhớ đầy! Hãy sao lưu và xoá bớt ảnh.'); }
 }
-function save() { saveLocal(); cloudSync(); }
+function save() { if(periods.closed) return; saveLocal(); cloudSync(); }
 function loadAuth() { try { return JSON.parse(localStorage.getItem(AUTH_KEY)); } catch { return null; } }
 function saveAuth(a) { authSession = a; if (a) localStorage.setItem(AUTH_KEY, JSON.stringify(a)); else localStorage.removeItem(AUTH_KEY); }
 
@@ -240,7 +240,7 @@ function cloudAsset(a) {
 const metaOf = () => ({ name: state.session.name, org: state.session.org, year: state.session.year, users: state.users, departments: state.departments });
 
 function cloudSync() {
-  if (!cloudConfigured() || !cloud.ready) return;
+  if (!cloudConfigured() || !cloud.ready || periods.closed || !periods.ready) return;
   const C = window.Cloud, ops = [];
   const mh = stable(metaOf());
   if (mh !== cloud.metaHash) { ops.push(['set', '', '', metaOf()]); cloud.metaHash = mh; }
@@ -262,6 +262,7 @@ function cloudConnect() {
   if (!cloudConfigured()) { cloud.status = 'local'; cloud.exists = state.users.length > 0; render(); return; }
   cloud.status = 'connecting'; updateCloudBadge();
   window.Cloud.listen({
+    directory: receiveDirectory,
     meta: m => {
       if (!m) {
         cloud.exists = false; cloud.status = 'setup'; cloud.gotMeta = true;
@@ -308,6 +309,7 @@ function updateCloudBadge() {
 }
 let remoteTimer;
 function remoteRender() {
+  if((ui.view==='review'||ui.view==='periods') && !isAdmin() && $('#modal') && !$('#modal').classList.contains('hidden')) closeModal();
   if ($('#moneyBox')) {
     const item = editing && findAsset(editing.code);
     if (!item?.money || !mayReadMoney(item)) closeModal(); else displayMoney(item);
@@ -498,7 +500,7 @@ async function doLogin() {
 
 function doLogout() {
   if (!confirm('Đăng xuất khỏi tài khoản này?')) return;
-  saveAuth(null);
+  resetReview(); ui.view="dashboard"; saveAuth(null);
   ui.dept = null;
   render();
 }
@@ -508,6 +510,9 @@ function render() {
   document.documentElement.setAttribute('data-theme', state.theme || 'light');
   updateCloudBadge();
   if (renderAuth()) return;
+  if(periods.closed && ui.view!=='review') ui.view='periods';
+  if(ui.view==='review' && (!isAdmin() || (!periods.diff&&!periods.detail))) ui.view='periods';
+  document.querySelector('.bottomnav').classList.toggle('hidden',periods.closed);
   const u = currentUser();
   $('#sessionTitle').textContent = state.session.name;
   $('#inspectorLabel').textContent = `👤 ${u.name} · ${ROLES[u.role]?.label || u.role}`;
@@ -515,8 +520,8 @@ function render() {
   document.querySelectorAll('.bottomnav button').forEach(b => b.classList.toggle('active', b.dataset.nav === ui.view));
   if (ui.view !== 'scan') stopScanner();
   const v = $('#view');
-  const views = { dashboard: viewDashboard, inventory: viewInventory, scan: viewScan, report: viewReport, settings: viewSettings };
-  v.innerHTML = views[ui.view]();
+  const views = { periods:periodList, review:periodReview, dashboard: viewDashboard, inventory: viewInventory, scan: viewScan, report: viewReport, settings: viewSettings };
+  v.innerHTML = (isAdmin() && ['dashboard','settings','report'].includes(ui.view)?periodLink():'')+views[ui.view]();
   v.classList.toggle('has-fab', ui.view === 'inventory');
   if (ui.view === 'scan') setTimeout(startScanner, 50);
 }
@@ -1332,6 +1337,7 @@ function pushScanHistory(html) {
 }
 
 function handleCode(code) {
+  if(periods.busy||periods.closed||ui.view==="review"||ui.view==="periods") return;
   const a = findAsset(code);
   const curDept = ($('#scanDept') && $('#scanDept').value) || ui.dept || '';
   if (!a) {
@@ -1492,12 +1498,13 @@ function downloadTemplate() {
   XLSX.writeFile(wb, 'mau_danh_muc_tai_san.xlsx');
 }
 
-function exportExcel() {
+function exportExcel(roster=state.users,archiveName='') {
+  const rosterName=id=>roster.find(u=>u.id===id)?.name||'';
   if (!window.XLSX) { toast('Chưa tải được thư viện Excel'); return; }
   const row = (a, i) => ({
     'STT': i + 1, 'Mã tài sản': a.code, 'Mã TS - HC': a.codeHC || '', 'Mã TS - Lab': a.codeLab || '',
     'Tên tài sản': a.name, 'Mã bộ phận': deptName(a.dept),
-    'Phân riêng': userName(a.assignedTo), 'Loại tài sản': a.category, 'ĐVT': a.unit,
+    'Phân riêng': rosterName(a.assignedTo), 'Loại tài sản': a.category, 'ĐVT': a.unit,
     'SL sổ sách': a.qty, 'SL thực tế': a.actualQty ?? '', 'Chênh lệch': a.actualQty != null ? a.actualQty - a.qty : '',
     'Ngày mua': a.buyDate || '', 'Vị trí': a.location,
     'Kết quả': (STATUS[a.status] || STATUS.pending).label,
@@ -1522,7 +1529,7 @@ function exportExcel() {
     XLSX.utils.book_append_sheet(wb, ws, name);
   };
   const depts = visibleDepts();
-  const summary = depts.map(d => { const p = deptProgress(d.id), s = p.ds; return { 'Mã bộ phận': d.name, 'Người kiểm': (d.checkers || []).map(userName).join(', '), 'Người xác nhận': (d.verifiers || []).map(userName).join(', '), 'TS gốc': s.total, '📥 Chuyển đến': p.inc.length, '📥 Đã duyệt nhận': p.incApproved, 'Tổng việc': p.workTotal, 'Hoàn tất (%)': p.vPct, 'Xác nhận': s.confirmed, '📤 Chuyển đi': s.transfer, '📤 ĐC xong 2 đầu': s.transferDone, 'HH chờ sửa chữa': s.damaged_repair, 'HH chờ thanh lý': s.damaged_liquidate, 'HH đã thanh lý': s.damaged_disposed, 'Không tìm thấy': s.missing, 'Bổ sung mới': s.isNew }; });
+  const summary = depts.map(d => { const p = deptProgress(d.id), s = p.ds; return { 'Mã bộ phận': d.name, 'Người kiểm': (d.checkers || []).map(rosterName).join(', '), 'Người xác nhận': (d.verifiers || []).map(rosterName).join(', '), 'TS gốc': s.total, '📥 Chuyển đến': p.inc.length, '📥 Đã duyệt nhận': p.incApproved, 'Tổng việc': p.workTotal, 'Hoàn tất (%)': p.vPct, 'Xác nhận': s.confirmed, '📤 Chuyển đi': s.transfer, '📤 ĐC xong 2 đầu': s.transferDone, 'HH chờ sửa chữa': s.damaged_repair, 'HH chờ thanh lý': s.damaged_liquidate, 'HH đã thanh lý': s.damaged_disposed, 'Không tìm thấy': s.missing, 'Bổ sung mới': s.isNew }; });
   const progress = depts.map(d => deptProgress(d.id));
   const totalWork = progress.reduce((sum, p) => sum + p.workTotal, 0);
   const totalApproved = progress.reduce((sum, p) => sum + p.workApproved, 0);
@@ -1541,7 +1548,7 @@ function exportExcel() {
   add('Chờ duyệt', sorted.filter(a => a.verifyStatus === 'pending' || (a.status === 'transfer' && !isTransferComplete(a))).map(row));
   add('Trả lại - Từ chối', sorted.filter(a => a.verifyStatus === 'rejected' || a.receiveStatus === 'rejected').map(row));
   add('Nhật ký', state.log.map(l => ({ 'Thời gian': fmtTime(l.t), 'Người thực hiện': l.by, 'Nội dung': l.text })));
-  XLSX.writeFile(wb, `ket_qua_kiem_ke_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  XLSX.writeFile(wb, archiveName ? 'kiem_ke_'+archiveName.replace(/[^\p{L}\p{N}_-]/gu,'_')+'.xlsx' : `ket_qua_kiem_ke_${new Date().toISOString().slice(0, 10)}.xlsx`);
   toast('📗 Đã xuất file Excel (11 sheet)');
 }
 
@@ -1570,7 +1577,7 @@ function restore() {
       if (!d.assets || !d.departments) throw new Error('File không đúng định dạng');
       if (!confirm(`Ghi đè dữ liệu hiện tại bằng bản sao lưu (${d.assets.length} tài sản)?`)) return;
       const keepUsers = state.users;
-      state = { ...emptyState(), ...d, users: d.users && d.users.length ? d.users : keepUsers };
+      state = { ...emptyState(), ...d, periodId:state.periodId, users: d.users && d.users.length ? d.users : keepUsers };
       save(); ui.dept = null; render(); toast('♻️ Đã khôi phục');
     } catch (e) { alert('Lỗi: ' + e.message); }
   });
@@ -1664,10 +1671,15 @@ function printLabels(sel) {
 
 /* ---------------- Event handling ---------------- */
 document.addEventListener('click', async e => {
+  if (currentUser() && hasFirebaseCfg() && (!cloud.ready || !periods.ready) && e.target.closest('[data-action]') && !['logout','close-modal','tip','do-login','do-setup'].includes(e.target.closest('[data-action]').dataset.action)) {toast('Đang tải đợt kiểm kê. Vui lòng đợi đồng bộ.');return;}
+  if(periods.busy) { toast('Đang xử lý đợt kiểm kê…');return; }
+  const action=e.target.closest('[data-action]')?.dataset.action;
+  if(periods.closed && !action?.startsWith('period-') && !['do-login','logout','close-modal','toggle-theme','tip'].includes(action)) return;
   const nav = e.target.closest('[data-nav]');
   if (nav && currentUser()) { if (nav.dataset.nav === 'inventory' && ui.view === 'inventory') ui.dept = null; go(nav.dataset.nav); return; }
   const el = e.target.closest('[data-action]'); if (!el) return;
   const act = el.dataset.action, code = el.dataset.code, id = el.dataset.id;
+  if(act.startsWith('period-')) return periodAction(act.slice(7),id);
   switch (act) {
     case 'do-setup': await doSetup(); break;
     case 'do-login': await doLogin(); break;
