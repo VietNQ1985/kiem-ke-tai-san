@@ -699,31 +699,100 @@ function viewInventory() {
   <div class="muted" style="font-size:12px;margin:4px 0 8px">${esc(teamSummary(d))}</div>
   ${statusBar(ds, incoming.length, p.incApproved)}
   <div class="row" style="margin-top:12px">
-    <input id="searchBox" class="input" placeholder="🔍 Tìm mã, S/N, tên, vị trí..." value="${esc(ui.q)}" autocomplete="off" />
+    <input id="searchBox" class="input" placeholder="🔍 Tìm toàn công ty: mã, S/N, tên…" value="${esc(ui.q)}" autocomplete="off" />
     <button class="btn" data-action="goto-scan" title="Quét mã">📷</button>
   </div>
-  <div class="chips">${chips.map(([k, l, n]) => `<button class="chip ${ui.filter === k ? 'active' : ''}" data-action="filter" data-f="${k}">${l} (${n})</button>`).join('')}</div>
+  <div class="muted" style="margin-top:6px">Tìm ở tất cả bộ phận và trạng thái. Xóa từ khóa để về danh sách đang kiểm.</div>
+  <div id="deptChips" class="chips ${norm(ui.q)?'hidden':''}">${chips.map(([k, l, n]) => `<button class="chip ${ui.filter === k ? 'active' : ''}" data-action="filter" data-f="${k}">${l} (${n})</button>`).join('')}</div>
   <div class="card list" id="assetList">${invListHTML()}</div>
+  <div id="deptOnly" class="${norm(ui.q)?'hidden':''}">
   ${incoming.length ? `<h3 style="margin-top:16px">📥 Chuyển đến bộ phận này (${incoming.length})</h3><p class="muted" style="margin:-6px 0 8px">Bộ phận nhận cần <b>xác nhận đã nhận</b> và <b>duyệt nhận</b> thì điều chuyển mới hoàn tất.</p><div class="card list">${incoming.map(assetRow).join('')}</div>` : ''}
   ${canChk && ds.pending ? `<button class="btn block" data-action="confirm-all" style="margin-top:4px">✅ Kiểm xác nhận tất cả ${ds.pending} mã còn lại</button>` : ''}
   ${canVer && verifyPendingList.length ? `<button class="btn block green" data-action="verify-all" style="margin-top:8px">✔️ Duyệt xác nhận tất cả ${verifyPendingList.length} mã chờ duyệt</button>` : ''}
   <button class="btn block" data-action="print-dept" data-id="${d.id}" style="margin-top:8px">🖨️ In biên bản bộ phận</button>
+  </div>
   ${canChk ? `<div class="fab-group"><button class="fab-item fab-old" data-action="pick-old-asset">📂 Lấy từ mã cũ</button><button class="fab-item fab-new" data-action="add-asset">＋ Bổ sung mã</button></div>` : ''}`;
+}
+
+function transferHereButton(a) {
+  if (!ui.dept || a.dept===ui.dept || !canCheckDept(ui.dept)) return '';
+  if (a.status==='transfer') return '<span class="muted">'+(isTransferComplete(a)?'Đã chuyển đến ':'Đang điều chuyển đến ')+esc(deptName(a.toDept))+'</span>';
+  if (a.status==='damaged_disposed') return '<span class="muted">Đã thanh lý</span>';
+  return `<button class="btn sm blue" data-action="old-transfer-here" data-code="${esc(a.code)}" data-source="${esc(a.dept)}" data-target="${esc(ui.dept)}">Điều chuyển về ${esc(deptName(ui.dept))}</button>`;
+}
+function crossDeptRow(a){
+  if(a.status==='transfer'&&a.toDept===ui.dept) return assetRow(a);
+  return `<div class="asset foreignAsset"><div class="info">
+    <div class="codes"><span class="code-pill">${esc(a.code)}</span><b class="originDept">Thuộc ${esc(deptName(a.dept))}</b></div>
+    <div class="name">${esc(a.name)}</div>
+    <div class="meta">${[a.serial&&'S/N: '+a.serial,a.codeHC&&'HC: '+a.codeHC,a.codeLab&&'Lab: '+a.codeLab,a.location,STATUS[a.status]?.label].filter(Boolean).map(esc).join(' · ')}</div>
+    <div class="row wrap">${transferHereButton(a)}</div>
+  </div></div>`;
+}
+function assignmentRoles(user){
+  return [['checkers','Kiểm kê'],['verifiers','Xác nhận']].filter(([k])=>['admin','both',k==='checkers'?'checker':'verifier'].includes(user.role));
+}
+function openUserDepartments(id){
+  const u=userById(id);
+  if(!isAdmin()||!u||u.active===false||periods.closed)return;
+  const depts=[...state.departments].sort((a,b)=>a.name.localeCompare(b.name,'vi',{numeric:true}));
+  openModal(`<div class="row between"><h3>Phân công · ${esc(u.name)}</h3><button class="btn sm" data-action="close-modal">Đóng</button></div>
+    <p class="muted">@${esc(u.username)} · ${esc(ROLES[u.role]?.label)}. Chỉ thay đổi phân công của người này trong đợt hiện tại. Tài sản giao riêng vẫn giữ người được giao.</p>
+    ${u.role==='admin'?'<p class="muted">Quản trị viên vẫn có quyền quản lý tất cả bộ phận.</p>':''}
+    ${!depts.length?'<p>Chưa có bộ phận. Hãy nhập danh mục Excel hoặc thêm bộ phận trước.</p>':assignmentRoles(u).map(([k,label])=>`
+      <fieldset class="userDepts" data-kind="${k}"><legend>${label}</legend>
+      <label class="check-item"><input type="checkbox" class="selectDepts"><b>Chọn tất cả bộ phận</b><span class="muted" aria-live="polite"></span></label>
+      <div class="check-list">${depts.map(d=>`<label class="check-item"><input class="oneDept" type="checkbox" value="${esc(d.id)}" ${d[k]?.includes(id)?'checked':''}>${esc(d.name)}</label>`).join('')}</div></fieldset>`).join('')}
+    ${depts.length?`<button class="btn primary block" data-action="save-user-depts" data-id="${esc(id)}">Lưu phân công</button>`:''}`);
+  document.querySelectorAll('.userDepts').forEach(group=>{
+    const all=group.querySelector('.selectDepts'), items=[...group.querySelectorAll('.oneDept')];
+    function refresh(){
+      const count=items.filter(el=>el.checked).length;
+      all.checked=count===items.length; all.indeterminate=count>0&&count<items.length;
+      group.querySelector('span').textContent=count+'/'+items.length;
+    }
+    group.addEventListener('change',e=>{
+      if(e.target===all) items.forEach(el=>el.checked=all.checked);
+      refresh();
+    });
+    refresh();
+  });
+}
+function saveUserDepartments(id){
+  const u=userById(id);if(!isAdmin()||!u||u.active===false||periods.closed)return;
+  const changed=[];
+  for(const [key,label] of assignmentRoles(u)){
+    const inputs=[...document.querySelectorAll('.userDepts[data-kind="'+key+'"] .oneDept')];
+    for(const input of inputs){
+      if(input.defaultChecked===input.checked)continue;
+      const d=deptById(input.value);if(!d) continue;
+      const people=new Set(d[key]||[]);
+      if(input.checked) people.add(id);else people.delete(id);
+      d[key]=[...people];changed.push(label+' '+(input.checked?'+':'−')+d.name);
+    }
+  }
+  if(changed.length){addLog('Phân công '+u.name+' (@'+u.username+'): '+changed.join(', '));save()}
+  closeModal();render();toast(changed.length?'Đã lưu phân công cho '+u.name:'Không có thay đổi');
 }
 
 function invListHTML() {
   const q = norm(ui.q);
-  let list = deptAssets(ui.dept).filter(a => {
-    if (ui.filter === 'all') return true;
+  let list = (q ? state.assets : deptAssets(ui.dept)).filter(a => {
+    if (q || ui.filter === 'all') return true;
     if (ui.filter === 'new') return a.isNew;
     if (ui.filter === 'v_pending') return a.verifyStatus === 'pending';
     if (ui.filter === 'v_approved') return a.verifyStatus === 'approved';
     if (ui.filter === 'v_rejected') return a.verifyStatus === 'rejected';
     return a.status === ui.filter;
   });
-  if (q) list = list.filter(a => norm(a.code + ' ' + (a.codeHC || '') + ' ' + (a.codeLab || '') + ' ' + (a.serial || '') + ' ' + a.name + ' ' + a.location + ' ' + a.category + ' ' + (a.buyDate || '') + ' ' + userName(a.assignedTo)).includes(q));
+  if (q) list = list.filter(a => norm(a.code + ' ' + (a.codeHC || '') + ' ' + (a.codeLab || '') + ' ' + (a.serial || '') + ' ' + a.name + ' ' + a.location + ' ' + a.category + ' ' + (a.buyDate || '') + ' ' + deptName(a.dept) + ' ' + userName(a.assignedTo)).includes(q));
   const rank = a => a.verifyStatus === 'rejected' ? 0 : a.status === 'pending' ? 1 : a.verifyStatus === 'pending' ? 2 : 3;
   list.sort((a, b) => rank(a) - rank(b) || a.code.localeCompare(b.code));
+  if(q && list.length){
+    const own=list.filter(a=>a.dept===ui.dept), others=list.filter(a=>a.dept!==ui.dept);
+    return (own.length?'<div class="searchGroup">'+esc(deptName(ui.dept))+' · '+own.length+'</div>'+own.map(assetRow).join(''):'')+
+      (others.length?'<div class="searchGroup">Bộ phận khác · '+others.length+'</div>'+others.map(crossDeptRow).join(''):'');
+  }
   const more = q && !list.length && canCheckDept(ui.dept) ? `<div class="empty">Không tìm thấy "${esc(ui.q)}".<br><button class="btn sm primary" style="margin-top:8px" data-action="add-asset-q">＋ Bổ sung mã "${esc(ui.q)}"</button></div>` : '';
   return list.map(assetRow).join('') || more || '<div class="empty">Không có tài sản phù hợp</div>';
 }
@@ -923,6 +992,7 @@ function viewSettings() {
       return `<div class="row between activity">
         <div><b>${esc(x.name)}</b> <span class="muted">@${esc(x.username)}</span> ${x.active === false ? '<span class="badge v-rejected">Khoá</span>' : ''}<br><span class="badge ${xr.cls}">${xr.label}</span></div>
         <span class="row">
+          ${x.active!==false?`<button class="btn sm primary" data-action="user-depts" data-id="${esc(x.id)}">Phân công</button>`:''}
           <button class="btn sm" data-action="edit-user" data-id="${x.id}" title="Sửa">✏️</button>
           <button class="btn sm" data-action="reset-user-pass" data-id="${x.id}" title="Đổi mật khẩu">🔑</button>
           ${x.id !== u.id ? `<button class="btn sm" data-action="toggle-user" data-id="${x.id}" title="${x.active === false ? 'Mở khoá' : 'Khoá'}">${x.active === false ? '🔓' : '🔒'}</button>` : ''}
@@ -1268,7 +1338,7 @@ function renderOldAssetList(qStr) {
         <div class="name">${esc(a.name)}</div>
         <div class="meta">Bộ phận: <b>${esc(deptName(a.dept))}</b> · ${STATUS[a.status]?.label || ''}</div>
         <div class="row wrap" style="margin-top:8px">
-          ${ui.dept && a.dept !== ui.dept ? `<button class="btn sm blue" data-action="old-transfer-here" data-code="${esc(a.code)}">🔁 Điều chuyển về ${esc(deptName(ui.dept))}</button>` : `<button class="btn sm primary" data-action="open-asset" data-code="${esc(a.code)}">🔎 Mở kiểm mã này</button>`}
+          ${ui.dept && a.dept !== ui.dept ? transferHereButton(a) : `<button class="btn sm primary" data-action="open-asset" data-code="${esc(a.code)}">🔎 Mở kiểm mã này</button>`}
           <button class="btn sm" data-action="old-clone" data-code="${esc(a.code)}">📋 Nhân bản mã mới</button>
         </div>
       </div>
@@ -1788,9 +1858,11 @@ document.addEventListener('click', async e => {
     }
     case 'pick-old-asset': openPickOldAsset(); break;
     case 'old-transfer-here': {
-      const a = findAsset(code); if (!a || !ui.dept) return;
-      if (!confirm(`Điều chuyển "${a.code} - ${a.name}" từ ${deptName(a.dept)} về ${deptName(ui.dept)}?`)) return;
-      applyResult(a, 'transfer', { toDept: ui.dept });
+      const a = state.assets.find(item=>item.code===code);
+      if(!a || !ui.dept || !deptById(ui.dept) || !canCheckDept(ui.dept) || a.dept===ui.dept || a.status==='transfer' || a.status==='damaged_disposed' || el.dataset.source!==a.dept || el.dataset.target!==ui.dept){toast('Thông tin đã thay đổi hoặc không có quyền điều chuyển.');return}
+      const warning=a.status==='pending'?'':'\nKết quả hiện tại sẽ chuyển sang chờ duyệt lại.';
+      if(!confirm(`Điều chuyển "${a.code} - ${a.name}" từ ${deptName(a.dept)} về ${deptName(ui.dept)} và xác nhận đã nhận?${warning}\nCần duyệt ở cả hai bộ phận.`)) return;
+      applyResult(a, 'transfer', { toDept: ui.dept, actualQty:a.status==='missing'?a.qty:(a.actualQty??a.qty) });
       if (canReceiveCheck(a)) receiveCheckAsset(a);
       save(); closeModal(); feedback(true); toast(`🔁 Đã lập điều chuyển ${a.code} về ${deptName(ui.dept)}`); render(); break;
     }
@@ -1891,6 +1963,8 @@ document.addEventListener('click', async e => {
       addLog(`${x.active ? 'Mở khoá' : 'Khoá'} tài khoản @${x.username}`); save(); render(); break;
     }
     case 'assign-dept': openAssignDeptModal(id); break;
+    case 'user-depts': openUserDepartments(id); break;
+    case 'save-user-depts': saveUserDepartments(id); break;
     case 'save-assign-dept': {
       const d = deptById(id); if (!d) return;
       d.checkers = [...document.querySelectorAll('#chkList input:checked')].map(i => i.value);
@@ -1915,7 +1989,7 @@ document.addEventListener('click', async e => {
 });
 
 document.addEventListener('input', e => {
-  if (e.target.id === 'searchBox') { ui.q = e.target.value; clearTimeout(ui._st); ui._st = setTimeout(() => { const l = $('#assetList'); if (l) l.innerHTML = invListHTML(); }, 150); }
+  if (e.target.id === 'searchBox') { ui.q = e.target.value; $('#deptChips')?.classList.toggle('hidden',!!norm(ui.q)); $('#deptOnly')?.classList.toggle('hidden',!!norm(ui.q)); clearTimeout(ui._st); ui._st = setTimeout(() => { const l = $('#assetList'); if (l) l.innerHTML = invListHTML(); }, 150); }
   if (e.target.id === 'oldSearch') { const l = $('#oldList'); if (l) l.innerHTML = renderOldAssetList(e.target.value); }
 });
 document.addEventListener('change', async e => {

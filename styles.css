@@ -375,3 +375,13 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 .actionHint{position:fixed;z-index:150;width:min(345px,calc(100vw - 20px));max-height:calc(100dvh - 16px);overflow:auto;border-radius:12px;padding:12px 15px;background:#172438;color:white;line-height:1.5;font-size:14px;box-shadow:0 6px 22px #0004;box-sizing:border-box}
 .actionHint strong{display:block;color:#bfdbfe;margin-bottom:4px}
 @media(max-width:560px){.grid2:has(>.guidedAction){grid-template-columns:1fr}.row:has(>.guidedAction){flex-wrap:wrap}.actionGuide{width:34px;height:34px}}
+
+.searchGroup{padding:10px 12px;background:var(--primary-soft);color:var(--primary);font-weight:700;font-size:14px}
+.foreignAsset{cursor:default;overflow-wrap:anywhere}
+.foreignAsset .row:not(:empty){margin-top:8px}
+.originDept{color:var(--primary);font-size:14px}
+.userDepts{border:1px solid var(--border);border-radius:12px;min-width:0;margin:12px 0;padding:10px}
+.userDepts legend{font-weight:700;color:var(--primary)}
+.userDepts .check-item{min-height:36px}
+.userDepts .muted{margin-left:auto}
+.activity:has([data-action="user-depts"]),.activity:has([data-action="user-depts"])>.row{flex-wrap:wrap}
