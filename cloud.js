@@ -19,8 +19,8 @@ if (!cfg || !cfg.apiKey) {
   const app = initializeApp(cfg);
   const auth = getAuth(app);
   let db;
-  try { db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }), ignoreUndefinedProperties: true }); }
-  catch { db = initializeFirestore(app, { ignoreUndefinedProperties: true }); }
+  try { db = initializeFirestore(app, { experimentalForceLongPolling:true, localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }), ignoreUndefinedProperties: true }); }
+  catch { db = initializeFirestore(app, { experimentalForceLongPolling:true, ignoreUndefinedProperties: true }); }
 
   const authReady = new Promise((resolve, reject) => {
     const off = onAuthStateChanged(auth, u => { if (u) { off(); resolve(u); } });
@@ -151,7 +151,11 @@ if (!cfg || !cfg.apiKey) {
       await Promise.all(commits);
     },
 
-    async confirmAssets() {
+    async confirmAssets(empty) {
+      if(empty){
+        const server=await fs.getCountFromServer(collection(db,'sessions',sid,'assets'));
+        if(server.data().count===0) return [];
+      }
       const snap = await fs.getDocsFromServer(collection(db,'sessions',sid,'assets'));
       if (snap.metadata.hasPendingWrites || snap.metadata.fromCache) return null;
       return snap.docs.map(d=>d.data());

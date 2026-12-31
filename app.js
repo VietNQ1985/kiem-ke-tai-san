@@ -306,11 +306,11 @@ function cloudConnect() {
 async function confirmServerAssets(){
   if(!cloud.fromCache || !window.Cloud?.confirmAssets || !cloud.ready) return;
   try {
-    const rows=await window.Cloud.confirmAssets();
+    const rows=await window.Cloud.confirmAssets(cloud.assetHash.size===0);
     if(rows && rows.length===cloud.assetHash.size && rows.every(a=>cloud.assetHash.get(window.Cloud.key(a.code))===stable(a))){
       cloud.fromCache=false;updateCloudBadge();
     }
-  } catch { updateCloudBadge(); }
+  } catch(e) { cloud.lastError=e.code||e.message; updateCloudBadge(); }
 }
 function cloudMaybeReady() {
   if (!cloud.ready && cloud.gotMeta && cloud.gotAssets && cloud.exists) { cloud.ready = true; saveLocal(); }
@@ -319,10 +319,12 @@ function cloudMaybeReady() {
 function updateCloudBadge() {
   const b = $('#cloudBadge'); if (!b) return;
   if (!cloudConfigured()) { b.textContent = '📱'; b.title = 'Lưu nội bộ'; return; }
-  if (!cloud.ready) b.textContent = '⏳☁️';
+  if (cloud.status==='error') b.textContent='⚠️☁️';
+  else if (!cloud.ready) b.textContent = '⏳☁️';
   else if (!navigator.onLine) b.textContent = cloud.pending ? '📴 chờ gửi' : '📴';
   else b.textContent = (cloud.pending || cloud.writes || cloud.fromCache) ? '🔄☁️' : '☁️✓';
-  b.title = 'Đồng bộ Firebase';
+  b.title = 'Đồng bộ Firebase · '+(cloud.status==='error'?'Lỗi kết nối hoặc ghi dữ liệu':!cloud.ready?'Đang kết nối':cloud.pending||cloud.writes?'Còn thay đổi chờ gửi':cloud.fromCache?'Đang dùng dữ liệu lưu tạm'+(cloud.lastError?' ('+cloud.lastError+')':''):'Danh mục đã được máy chủ xác nhận');
+  b.dataset.tip=b.title+'. Hãy chờ các thiết bị gửi xong dữ liệu trước khi chốt đợt.';
 }
 let remoteTimer;
 function remoteRender() {
