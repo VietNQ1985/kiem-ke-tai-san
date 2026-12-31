@@ -21,7 +21,7 @@ function periodLink() {
   return `<div class="card row between"><div><b>Đợt kiểm kê</b><div class="muted">${periods.history.length} đợt đã chốt</div></div>${periodButton('list','Quản lý đợt','primary sm')}</div>`;
 }
 function periodList(){
-  if(!isAdmin()) return '<div class="card"><h2>Đợt kiểm kê đã chốt</h2><p>Vui lòng chờ quản trị viên tạo đợt mới.</p><button class="btn" data-action="logout">Đăng xuất</button></div>';
+  if(!managesInventory()) return '<div class="card"><h2>Đợt kiểm kê đã chốt</h2><p>Vui lòng chờ Quản trị hoặc Người xác nhận tạo đợt mới.</p><button class="btn" data-action="logout">Đăng xuất</button></div>';
   const h=periods.history, s=stats(state.assets);
   const options=[...(!periods.closed && s.total?[{id:'live',name:state.session.name+' (đang kiểm)'}]:[]),...h];
   const select=(id,index)=>`<select id="${id}" class="input">${options.map((p,i)=>`<option value="${esc(p.id)}" ${i===index?'selected':''}>${esc(p.name)}</option>`).join('')}</select>`;
@@ -120,7 +120,7 @@ async function periodAsset(code) {
   const p=periods.detail,a=p.assets.find(x=>x.code===code);
   if(!a) return;
   const fields=[['Bộ phận',periodDept(p,a.dept)],['Chuyển đến',periodDest(p,a)],['SL sổ sách',a.qty],['SL thực tế',a.actualQty],['Kết quả',periodStatus(a)],['Hiện trạng',a.condition],['Người kiểm',a.checkedBy],['Ngày kiểm',fmtTime(a.checkedAt)],['Duyệt',periodVerify(a)],['Người duyệt',a.verifiedBy],['Ngày duyệt',fmtTime(a.verifiedAt)],['Vị trí',a.location],['Mã HC',a.codeHC],['Mã Lab',a.codeLab],['Số S/N',a.serial],['Ngày mua',a.buyDate],['Phân riêng',p.users.find(u=>u.id===a.assignedTo)?.name],['Người nhận',a.receivedBy],['Thời gian nhận',fmtTime(a.receivedAt)],['Duyệt nhận',a.receiveApprovedBy],['Ngày duyệt nhận',fmtTime(a.receiveApprovedAt)],['Ghi chú',a.note],['Lý do trả lại',a.verifyNote||a.receiveNote]];
-  if(Array.isArray(a.money)&&p.departments.some(d=>(d.id===a.dept||d.id===a.toDept)&&d.verifiers?.includes(currentUser().id))){
+  if(Array.isArray(a.money)&&managesInventory()){
     fields.push(['Nguyên giá',a.money[0]?.toLocaleString('vi-VN')],['Giá trị còn lại',a.money[1]?.toLocaleString('vi-VN')]);
   }
   openModal(`<button class="btn sm" data-action="close-modal">Đóng</button><h3>${esc(a.code)} · ${esc(a.name)}</h3>
@@ -140,7 +140,7 @@ function resetReview(){
   Object.assign(periods,{detail:null,diff:null,filter:'',page:0,search:''});
 }
 async function periodAction(act,id){
-  if(!isAdmin()||periods.busy) return;
+  if(!managesInventory()||periods.busy) return;
   if(!periods.ready||!cloud.ready) return toast('Đang kết nối Firebase. Vui lòng thử lại.');
   const user=currentUser();
   try{
@@ -183,12 +183,12 @@ async function periodAction(act,id){
       if(a===b) throw Error('Hãy chọn hai đợt khác nhau.');
       toast('Đang đối chiếu…');
       const [x,y]=await Promise.all([readPeriod(a),readPeriod(b)]);
-      if(!isAdmin()||currentUser().id!==user.id) return;
+      if(!managesInventory()||currentUser().id!==user.id) return;
       resetReview();periods.diff={from:x.session.name,to:y.session.name,rows:periodCompare(x,y)};go('review');
     }
     if(act==='view'||act==='excel'){
       const p=periods.detail?.id===id?periods.detail:await readPeriod(id);
-      if(!isAdmin()||currentUser().id!==user.id) return;
+      if(!managesInventory()||currentUser().id!==user.id) return;
       if(act==='excel'){
         const live=state;
         try{state={...p,users:live.users};exportExcel(p.users,p.session.name)}finally{state=live}

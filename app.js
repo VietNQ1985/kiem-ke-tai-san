@@ -117,6 +117,14 @@ function currentUser() {
   return u || null;
 }
 const isAdmin = () => currentUser()?.role === 'admin';
+const managesInventory = () => ['admin','verifier'].includes(currentUser()?.role);
+const canReplace = () => managesInventory() && (isAdmin() || !state.assets.some(a=>a.status!=='pending'||a.checkedAt||a.verifiedAt||a.hasPhoto||a.photo||a.isNew));
+function ownCheck(a,u) {
+  return (a.checkedById ? a.checkedById===u.id : !!a.checkedBy && a.checkedBy===u.name) ||
+    (a.status==='transfer' && (a.receivedById ? a.receivedById===u.id : !!a.receivedBy && a.receivedBy===u.name));
+}
+const adminActions = new Set('add-user edit-user save-user reset-user-pass toggle-user backup restore reset-results add-dept rename-dept del-dept load-catalog'.split(' '));
+const managerActions = new Set('assign-dept user-depts save-user-depts save-assign-dept save-assignee template import-append import-replace save-session export-xlsx'.split(' '));
 const userById = id => state.users.find(u => u.id === id);
 const userName = id => userById(id)?.name || '';
 const deptById = id => state.departments.find(d => d.id === id);
@@ -128,34 +136,34 @@ const findAsset = code => {
 
 function deptVisibleToUser(d) {
   const u = currentUser(); if (!u) return false;
-  if (u.role === 'admin') return true;
+  if (managesInventory()) return true;
   if ((d.checkers || []).includes(u.id) || (d.verifiers || []).includes(u.id)) return true;
   return state.assets.some(a => a.dept === d.id && a.assignedTo === u.id);
 }
 function visibleDepts() { return state.departments.filter(deptVisibleToUser); }
 function visibleAssets() {
   const u = currentUser(); if (!u) return [];
-  if (u.role === 'admin') return state.assets;
+  if (managesInventory()) return state.assets;
   const ids = new Set(visibleDepts().map(d => d.id));
   return state.assets.filter(a => ids.has(a.dept) || (a.status === 'transfer' && ids.has(a.toDept)) || a.assignedTo === u.id);
 }
 function canCheckDept(deptId) {
   const u = currentUser(); if (!u) return false;
-  if (u.role === 'admin') return true;
+  if (managesInventory()) return true;
   if (!['checker', 'both'].includes(u.role)) return false;
   const d = deptById(deptId);
   return !!(d && (d.checkers || []).includes(u.id));
 }
 function canVerifyDept(deptId) {
   const u = currentUser(); if (!u) return false;
-  if (u.role === 'admin') return true;
+  if (managesInventory()) return true;
   if (!['verifier', 'both'].includes(u.role)) return false;
   const d = deptById(deptId);
   return !!(d && (d.verifiers || []).includes(u.id));
 }
 function canCheckAsset(a) {
   const u = currentUser(); if (!u) return false;
-  if (u.role === 'admin') return true;
+  if (managesInventory()) return true;
   if (!['checker', 'both'].includes(u.role)) return false;
   if (a.assignedTo) return a.assignedTo === u.id;
   return canCheckDept(a.dept);
@@ -164,7 +172,7 @@ function canVerifyAsset(a) {
   const u = currentUser(); if (!u || a.status === 'pending') return false;
   if (u.role === 'admin') return true;
   if (!['verifier', 'both'].includes(u.role)) return false;
-  if (a.checkedById && a.checkedById === u.id) return false;
+  if (ownCheck(a,u)) return false;
   return canVerifyDept(a.dept);
 }
 function canReceiveCheck(a) {
@@ -175,7 +183,7 @@ function canReceiveApprove(a) {
   const u = currentUser();
   if (!u || a.status !== 'transfer' || !a.toDept || a.receiveStatus !== 'checked') return false;
   if (u.role === 'admin') return true;
-  if (a.receivedById && a.receivedById === u.id) return false;
+  if (ownCheck(a,u)) return false;
   return canVerifyDept(a.toDept);
 }
 const isTransferComplete = a => a.status === 'transfer' && a.verifyStatus === 'approved' && a.receiveStatus === 'approved';
@@ -276,7 +284,11 @@ function cloudConnect() {
       }
       cloud.exists = true; cloud.status = 'ok';
       Object.assign(state.session, { name: m.name || state.session.name, org: m.org ?? state.session.org, year: m.year || state.session.year });
+      const previousRole=currentUser()?.role;
       state.users = m.users || [];
+      if (previousRole && previousRole!==currentUser()?.role) {
+        closeModal();resetReview();ui.view='dashboard';ui.dept=null;ui.q='';stopScanner();
+      }
       state.departments = (m.departments || []).map(d => ({ checkers: [], verifiers: [], ...d }));
       cloud.metaHash = stable(metaOf());
       cloud.gotMeta = true; cloudMaybeReady(); remoteRender();
@@ -328,7 +340,7 @@ function updateCloudBadge() {
 }
 let remoteTimer;
 function remoteRender() {
-  if((ui.view==='review'||ui.view==='periods') && !isAdmin() && $('#modal') && !$('#modal').classList.contains('hidden')) closeModal();
+  if((ui.view==='review'||ui.view==='periods') && !managesInventory() && $('#modal') && !$('#modal').classList.contains('hidden')) closeModal();
   if ($('#moneyBox')) {
     const item = editing && findAsset(editing.code);
     if (!item?.money || !mayReadMoney(item)) closeModal(); else displayMoney(item);
@@ -558,7 +570,7 @@ function render() {
   updateCloudBadge();
   if (renderAuth()) return;
   if(periods.closed && ui.view!=='review') ui.view='periods';
-  if(ui.view==='review' && (!isAdmin() || (!periods.diff&&!periods.detail))) ui.view='periods';
+  if(ui.view==='review' && (!managesInventory() || (!periods.diff&&!periods.detail))) ui.view='periods';
   document.querySelector('.bottomnav').classList.toggle('hidden',periods.closed);
   const u = currentUser();
   $('#sessionTitle').textContent = state.session.name;
@@ -568,7 +580,7 @@ function render() {
   if (ui.view !== 'scan') stopScanner();
   const v = $('#view');
   const views = { periods:periodList, review:periodReview, dashboard: viewDashboard, inventory: viewInventory, scan: viewScan, report: viewReport, settings: viewSettings };
-  v.innerHTML = (isAdmin() && ['dashboard','settings','report'].includes(ui.view)?periodLink():'')+views[ui.view]();
+  v.innerHTML = (managesInventory() && ['dashboard','settings','report'].includes(ui.view)?periodLink():'')+views[ui.view]();
   attachGuides(v);
   v.classList.toggle('has-fab', ui.view === 'inventory');
   if (ui.view === 'scan') setTimeout(startScanner, 50);
@@ -627,7 +639,7 @@ function viewDashboard() {
     </div>
   </div>
   <div class="card" style="margin-top:12px">
-    <div class="row between"><h3 style="margin:0">${isAdmin() ? 'Theo bộ phận' : 'Bộ phận được phân công'}</h3><button class="btn sm" data-nav="inventory">Kiểm kê ›</button></div>
+    <div class="row between"><h3 style="margin:0">${managesInventory() ? 'Theo bộ phận' : 'Bộ phận được phân công'}</h3><button class="btn sm" data-nav="inventory">Kiểm kê ›</button></div>
     ${depts.map(d => { const p = deptProgress(d.id); return `
       <div style="margin-top:12px;cursor:pointer" data-action="open-dept" data-id="${d.id}">
         <div class="row between"><b>${esc(d.name)}</b><span class="muted">Kiểm ${p.workDone}/${p.workTotal} · Duyệt ${p.workApproved}/${p.workTotal} (${p.vPct}%)</span></div>
@@ -638,20 +650,20 @@ function viewDashboard() {
   </div>
   <div class="card">
     <h3>🕒 Hoạt động gần đây</h3>
-    ${state.log.slice(0, 10).map(l => `<div class="activity"><b>${esc(l.by)}</b> ${esc(l.text)}<div class="muted">${fmtTime(l.t)}</div></div>`).join('') || '<div class="muted">Chưa có hoạt động</div>'}
+    ${(managesInventory()?state.log:state.log.filter(l=>l.code&&visibleAssets().some(a=>a.code===l.code))).slice(0, 10).map(l => `<div class="activity"><b>${esc(l.by)}</b> ${esc(l.text)}<div class="muted">${fmtTime(l.t)}</div></div>`).join('') || '<div class="muted">Chưa có hoạt động</div>'}
   </div>`;
 }
 
 function viewInventory() {
   const depts = visibleDepts();
   if (!ui.dept) {
-    return `<h2>${isAdmin() ? 'Chọn bộ phận kiểm kê' : 'Danh sách được phân công'} ${tipBtn('Bộ phận chỉ đạt 100% màu xanh khi tất cả tài sản gốc, mã chuyển đi (đã duyệt 2 đầu) và mã chuyển đến đều hoàn tất.')}</h2>
+    return `<h2>${managesInventory() ? 'Chọn bộ phận kiểm kê' : 'Danh sách được phân công'} ${tipBtn('Bộ phận chỉ đạt 100% màu xanh khi tất cả tài sản gốc, mã chuyển đi (đã duyệt 2 đầu) và mã chuyển đến đều hoàn tất.')}</h2>
     ${depts.map(d => {
       const p = deptProgress(d.id);
       const { own: dAssets, inc: incList, ds, incNeed } = p;
       const inc = incList.length;
       const outTargets = [...new Set(dAssets.filter(a => a.status === 'transfer' && a.toDept).map(a => deptName(a.toDept)))];
-      const roleBadges = [canCheckDept(d.id) && !isAdmin() ? '<span class="badge role-checker">🔍 Kiểm</span>' : '', canVerifyDept(d.id) && !isAdmin() ? '<span class="badge role-verifier">✔️ Xác nhận</span>' : ''].filter(Boolean).join(' ');
+      const roleBadges = [canCheckDept(d.id) && !managesInventory() ? '<span class="badge role-checker">🔍 Kiểm</span>' : '', canVerifyDept(d.id) && !managesInventory() ? '<span class="badge role-verifier">✔️ Xác nhận</span>' : ''].filter(Boolean).join(' ');
       return `
       <div class="card dept-card" data-action="open-dept" data-id="${d.id}">
         <div class="row between"><span class="name">🏢 ${esc(d.name)} ${roleBadges}</span><span class="badge" style="background:${p.workApproved === p.workTotal && p.workTotal ? 'var(--green)' : 'var(--primary)'}">${p.vPct}%</span></div>
@@ -672,7 +684,7 @@ function viewInventory() {
         ${statusBar(ds, inc, p.incApproved)}
       </div>`;
     }).join('') || '<div class="empty">Chưa có bộ phận nào được phân công cho bạn.</div>'}
-    ${isAdmin() || depts.some(d => canCheckDept(d.id)) ? `<div class="fab-group"><button class="fab-item fab-old" data-action="pick-old-asset">📂 Lấy từ mã cũ</button><button class="fab-item fab-new" data-action="add-asset">＋ Bổ sung mã</button></div>` : ''}`;
+    ${managesInventory() || depts.some(d => canCheckDept(d.id)) ? `<div class="fab-group"><button class="fab-item fab-old" data-action="pick-old-asset">📂 Lấy từ mã cũ</button><button class="fab-item fab-new" data-action="add-asset">＋ Bổ sung mã</button></div>` : ''}`;
   }
   const d = deptById(ui.dept);
   if (!d || !deptVisibleToUser(d)) { ui.dept = null; return viewInventory(); }
@@ -695,7 +707,7 @@ function viewInventory() {
     <button class="btn sm ghost" data-action="back-depts">‹ Bộ phận</button>
     <span class="muted">Kiểm ${p.workDone}/${p.workTotal} · Duyệt ${p.workApproved}/${p.workTotal} (${p.vPct}%)</span>
   </div>
-  <div class="row between"><h2 style="margin:0">🏢 ${esc(d.name)}</h2>${isAdmin() ? `<button class="btn sm" data-action="assign-dept" data-id="${d.id}">👥 Phân công</button>` : ''}</div>
+  <div class="row between"><h2 style="margin:0">🏢 ${esc(d.name)}</h2>${managesInventory() ? `<button class="btn sm" data-action="assign-dept" data-id="${d.id}">👥 Phân công</button>` : ''}</div>
   <div class="muted" style="font-size:12px;margin:4px 0 8px">${esc(teamSummary(d))}</div>
   ${statusBar(ds, incoming.length, p.incApproved)}
   <div class="row" style="margin-top:12px">
@@ -730,15 +742,15 @@ function crossDeptRow(a){
   </div></div>`;
 }
 function assignmentRoles(user){
-  return [['checkers','Kiểm kê'],['verifiers','Xác nhận']].filter(([k])=>['admin','both',k==='checkers'?'checker':'verifier'].includes(user.role));
+  return [['checkers','Kiểm kê'],['verifiers','Xác nhận']].filter(([k])=>['admin','both','verifier',k==='checkers'?'checker':'verifier'].includes(user.role));
 }
 function openUserDepartments(id){
   const u=userById(id);
-  if(!isAdmin()||!u||u.active===false||periods.closed)return;
+  if(!managesInventory()||!u||u.active===false||periods.closed)return;
   const depts=[...state.departments].sort((a,b)=>a.name.localeCompare(b.name,'vi',{numeric:true}));
   openModal(`<div class="row between"><h3>Phân công · ${esc(u.name)}</h3><button class="btn sm" data-action="close-modal">Đóng</button></div>
     <p class="muted">@${esc(u.username)} · ${esc(ROLES[u.role]?.label)}. Chỉ thay đổi phân công của người này trong đợt hiện tại. Tài sản giao riêng vẫn giữ người được giao.</p>
-    ${u.role==='admin'?'<p class="muted">Quản trị viên vẫn có quyền quản lý tất cả bộ phận.</p>':''}
+    ${['admin','verifier'].includes(u.role)?'<p class="muted">Tài khoản này có quyền kiểm kê toàn công ty. Phân công chỉ ghi nhận trách nhiệm theo bộ phận.</p>':''}
     ${!depts.length?'<p>Chưa có bộ phận. Hãy nhập danh mục Excel hoặc thêm bộ phận trước.</p>':assignmentRoles(u).map(([k,label])=>`
       <fieldset class="userDepts" data-kind="${k}"><legend>${label}</legend>
       <label class="check-item"><input type="checkbox" class="selectDepts"><b>Chọn tất cả bộ phận</b><span class="muted" aria-live="polite"></span></label>
@@ -759,7 +771,7 @@ function openUserDepartments(id){
   });
 }
 function saveUserDepartments(id){
-  const u=userById(id);if(!isAdmin()||!u||u.active===false||periods.closed)return;
+  const u=userById(id);if(!managesInventory()||!u||u.active===false||periods.closed)return;
   const changed=[];
   for(const [key,label] of assignmentRoles(u)){
     const inputs=[...document.querySelectorAll('.userDepts[data-kind="'+key+'"] .oneDept')];
@@ -957,7 +969,7 @@ function viewReport() {
   ${body}
   <div class="card">
     <h3>Xuất dữ liệu & In ấn</h3>
-    <button class="btn block green" data-action="export-xlsx">📗 Xuất Excel (đầy đủ 11 sheet)</button>
+    ${managesInventory() ? `<button class="btn block green" data-action="export-xlsx">📗 Xuất Excel (đầy đủ 11 sheet)</button>` : ''}
     <div class="grid2" style="margin-top:8px">
       <button class="btn" data-action="print-all">🖨️ In biên bản bộ phận</button>
       <button class="btn" data-action="print-labels-menu">🏷️ In tem QR</button>
@@ -984,53 +996,54 @@ function viewSettings() {
     </div>
     <button class="btn block" data-action="change-my-pass" style="margin-top:10px">🔑 Đổi mật khẩu</button>
   </div>
-  ${isAdmin() ? `
+  ${managesInventory() ? `
   <div class="card">
-    <div class="row between"><h3 style="margin:0">👥 Tài khoản người dùng (${state.users.length}) ${guideButton('add-user')}</h3><button class="btn sm primary" data-action="add-user">＋ Tạo user</button></div>
+    <div class="row between"><h3 style="margin:0">👥 Tài khoản người dùng (${state.users.length}) ${guideButton('add-user')}</h3>${isAdmin() ? `<button class="btn sm primary" data-action="add-user">＋ Tạo user</button>` : ''}</div>
     <div style="margin-top:8px">${state.users.map(x => {
       const xr = ROLES[x.role] || { label: x.role, cls: '' };
       return `<div class="row between activity">
         <div><b>${esc(x.name)}</b> <span class="muted">@${esc(x.username)}</span> ${x.active === false ? '<span class="badge v-rejected">Khoá</span>' : ''}<br><span class="badge ${xr.cls}">${xr.label}</span></div>
         <span class="row">
           ${x.active!==false?`<button class="btn sm primary" data-action="user-depts" data-id="${esc(x.id)}">Phân công</button>`:''}
-          <button class="btn sm" data-action="edit-user" data-id="${x.id}" title="Sửa">✏️</button>
+          ${isAdmin() ? `<button class="btn sm" data-action="edit-user" data-id="${x.id}" title="Sửa">✏️</button>
           <button class="btn sm" data-action="reset-user-pass" data-id="${x.id}" title="Đổi mật khẩu">🔑</button>
-          ${x.id !== u.id ? `<button class="btn sm" data-action="toggle-user" data-id="${x.id}" title="${x.active === false ? 'Mở khoá' : 'Khoá'}">${x.active === false ? '🔓' : '🔒'}</button>` : ''}
+          ${x.id !== u.id ? `<button class="btn sm" data-action="toggle-user" data-id="${x.id}" title="${x.active === false ? 'Mở khoá' : 'Khoá'}">${x.active === false ? '🔓' : '🔒'}</button>` : ''}` : ''}
         </span>
       </div>`;
     }).join('')}</div>
   </div>
   <div class="card">
-    <div class="row between"><h3 style="margin:0">🏢 Bộ phận & Phân công (${state.departments.length}) ${guideButton('add-dept')}</h3><button class="btn sm primary" data-action="add-dept">＋ Thêm</button></div>
+    <div class="row between"><h3 style="margin:0">🏢 Bộ phận & Phân công (${state.departments.length}) ${guideButton('add-dept')}</h3>${isAdmin() ? `<button class="btn sm primary" data-action="add-dept">＋ Thêm</button>` : ''}</div>
     ${state.departments.map(d => `<div class="activity">
       <div class="row between"><span><b>🏢 ${esc(d.name)}</b> <span class="muted">(${deptAssets(d.id).length})</span></span>
-      <span class="row"><button class="btn sm primary" data-action="assign-dept" data-id="${d.id}">👥 Phân công</button><button class="btn sm" data-action="rename-dept" data-id="${d.id}">✏️</button><button class="btn sm" data-action="del-dept" data-id="${d.id}">🗑️</button></span></div>
+      <span class="row"><button class="btn sm primary" data-action="assign-dept" data-id="${d.id}">👥 Phân công</button>${isAdmin() ? `<button class="btn sm" data-action="rename-dept" data-id="${d.id}">✏️</button><button class="btn sm" data-action="del-dept" data-id="${d.id}">🗑️</button>` : ''}</span></div>
       <div class="muted" style="font-size:12px;margin-top:3px">${esc(teamSummary(d))}</div>
     </div>`).join('')}
   </div>
   <div class="card">
     <h3>Đợt kiểm kê</h3>
-    <label class="lbl">Tên đơn vị</label><input class="input" id="setOrg" value="${esc(ss.org)}" />
+    <label class="lbl">Tên đơn vị</label><input class="input" id="setOrg" ${isAdmin()?"":"readonly"} value="${esc(ss.org)}" />
     <label class="lbl">Tên đợt kiểm kê</label><input class="input" id="setName" value="${esc(ss.name)}" />
     <button class="btn primary block" data-action="save-session" style="margin-top:12px">Lưu thông tin đợt</button>
   </div>
   <div class="card">
     <h3>Nhập danh sách tài sản (Excel / CSV)</h3>
+    ${!isAdmin()?'<p class="muted">Bạn có thể nhập danh mục, kiểm kê, phân công và quản lý đợt toàn công ty. Mã bạn kiểm hoặc nhận cần người khác duyệt.</p>':''}
     <p class="muted" style="margin-top:0">Hỗ trợ trực tiếp file Báo cáo danh mục TSCĐ của công ty hoặc file Excel/CSV có cột: <b>Mã tài sản, Mã tài sản - HC, Mã tài sản - Lab, Số S/N, Tên tài sản, Loại tài sản, Số lượng, Ngày mua, Mã bộ phận, Nguyên giá, Giá trị còn lại</b>. Hai cột tiền dùng số nguyên VNĐ. Người xác nhận xem trực tiếp trong chi tiết tài sản. Quyền hiển thị chỉ áp dụng trên giao diện, dữ liệu đồng bộ và bản sao lưu có chứa giá trị tiền.</p>
     <button class="btn block" data-action="template">📄 Tải file Excel mẫu</button>
     <div class="grid2" style="margin-top:8px">
-      ${importControl('replace','📥 Nhập (thay thế)','Dùng khi nhập toàn bộ danh mục. Danh sách mới sẽ thay danh sách hiện tại và xóa kết quả đã kiểm trong đợt này, kể cả mã trùng. Các đợt đã chốt vẫn được giữ.')}
+      ${!canReplace()?'<span class="muted">Đợt đã có kết quả. Chỉ Quản trị được nhập thay thế.</span>':importControl('replace','📥 Nhập (thay thế)','Dùng khi nhập toàn bộ danh mục. Danh sách mới sẽ thay danh sách hiện tại và xóa kết quả đã kiểm trong đợt này, kể cả mã trùng. Các đợt đã chốt vẫn được giữ.')}
       ${importControl('append','➕ Nhập (bổ sung)','Dùng khi cần thêm tài sản. Chỉ thêm mã mới, bỏ qua mã trùng và giữ nguyên thông tin cùng kết quả đã kiểm.')}
     </div>
   </div>
-  <div class="card">
+  ${isAdmin() ? `<div class="card">
     <h3>Sao lưu & Dữ liệu</h3>
     <div class="grid2">
       <button class="btn" data-action="backup">💾 Sao lưu (.json)</button>
       <button class="btn" data-action="restore">♻️ Khôi phục</button>
     </div>
     <button class="btn block red" data-action="reset-results" style="margin-top:8px">🔄 Làm lại kết quả kiểm kê</button>
-  </div>` : ''}
+  </div>` : ''}` : ''}
   <div class="card">
     <h3>📲 Cài đặt lên điện thoại</h3>
     ${deferredInstall ? '<button class="btn primary block" data-action="install">Cài ứng dụng</button>' : ''}
@@ -1050,7 +1063,7 @@ function openAsset(code) {
   const canVer = canVerifyAsset(a);
   editing = { code: a.code, status: a.status === 'pending' ? 'confirmed' : a.status, toDept: a.toDept, photo: a.photo, photoTouched: false };
   const deptOpts = state.departments.filter(d => d.id !== a.dept).map(d => `<option value="${d.id}" ${a.toDept === d.id || (!a.toDept && ui.dept && ui.dept !== a.dept && ui.dept === d.id) ? 'selected' : ''}>${esc(d.name)}</option>`).join('');
-  const checkerUsers = state.users.filter(u => u.active !== false && ['admin', 'checker', 'both'].includes(u.role));
+  const checkerUsers = state.users.filter(u => u.active !== false && ['admin', 'verifier', 'checker', 'both'].includes(u.role));
 
   let verifyBlock = '';
   if (a.status !== 'pending') {
@@ -1139,7 +1152,7 @@ function openAsset(code) {
       <img id="photoPrev" class="photo-prev ${a.photo ? '' : 'hidden'}" src="${a.photo || ''}" alt="" />
       ${a.hasPhoto && !a.photo && cloudConfigured() ? '<div id="photoLoading" class="muted" style="margin-top:6px">Đang tải ảnh từ đám mây...</div>' : ''}
     `}
-    ${isAdmin() ? `
+    ${managesInventory() ? `
       <label class="lbl">Phân riêng tài sản này cho (tùy chọn)</label>
       <div class="row">
         <select id="assetAssignee" class="input"><option value="">— Theo tổ của bộ phận —</option>${checkerUsers.map(u => `<option value="${u.id}" ${a.assignedTo === u.id ? 'selected' : ''}>${esc(u.name)} (@${esc(u.username)})</option>`).join('')}</select>
@@ -1147,10 +1160,10 @@ function openAsset(code) {
       </div>
     ` : ''}
     <div class="grid2" style="margin-top:10px">
-      ${a.status !== 'pending' && canChk ? '<button class="btn" data-action="reset-asset">↩️ Huỷ kết quả</button>' : '<span></span>'}
-      ${isAdmin() || (a.isNew && canChk) ? '<button class="btn" data-action="edit-asset">✏️ Sửa thông tin</button>' : '<span></span>'}
+      ${a.status !== 'pending' && canChk && (currentUser()?.role!=='verifier'||a.checkedById===currentUser().id) ? '<button class="btn" data-action="reset-asset">↩️ Huỷ kết quả</button>' : '<span></span>'}
+      ${managesInventory() || (a.isNew && canChk) ? '<button class="btn" data-action="edit-asset">✏️ Sửa thông tin</button>' : '<span></span>'}
     </div>
-    ${a.isNew && (isAdmin() || canChk) ? '<button class="btn block red" data-action="delete-asset" style="margin-top:8px">🗑️ Xoá mã bổ sung</button>' : ''}
+    ${a.isNew && (isAdmin() || (canChk && currentUser()?.role!=='verifier')) ? '<button class="btn block red" data-action="delete-asset" style="margin-top:8px">🗑️ Xoá mã bổ sung</button>' : ''}
     ${a.history.length ? `<label class="lbl">Lịch sử</label>${a.history.slice(-8).reverse().map(h => `<div class="history">${fmtTime(h.t)} · <b>${esc(h.by)}</b>: ${esc(h.text)}</div>`).join('')}` : ''}
   `);
   if (a.money && mayReadMoney(a)) displayMoney(a);
@@ -1199,6 +1212,7 @@ function applyResult(a, status, extra = {}) {
 }
 
 function approveAsset(a) {
+  if(!canVerifyAsset(a)) return;
   const u = currentUser();
   a.verifyStatus = 'approved';
   a.verifiedBy = u.name; a.verifiedById = u.id; a.verifiedAt = now(); a.verifyNote = '';
@@ -1224,6 +1238,7 @@ function receiveCheckAsset(a) {
 }
 
 function receiveApproveAsset(a) {
+  if(!canReceiveApprove(a)) return;
   const u = currentUser();
   a.receiveStatus = 'approved';
   a.receiveApprovedBy = u.name; a.receiveApprovedById = u.id; a.receiveApprovedAt = now(); a.receiveNote = '';
@@ -1258,6 +1273,7 @@ function saveAssetFromModal() {
 
 /* ---------------- User & Assignment Modals (Admin) ---------------- */
 function openUserModal(userId = null) {
+  if(!isAdmin()) return;
   const x = userId ? userById(userId) : null;
   openModal(`
     <div class="row between"><h3 style="margin:0">${x ? '✏️ Sửa tài khoản' : '👤 Tạo tài khoản mới'}</h3><button class="btn sm ghost" data-action="close-modal">✕</button></div>
@@ -1268,12 +1284,13 @@ function openUserModal(userId = null) {
     <select id="uRole" class="input">
       ${Object.entries(ROLES).map(([k, v]) => `<option value="${k}" ${(x?.role || 'checker') === k ? 'selected' : ''}>${v.label}</option>`).join('')}
     </select>
-    <p class="muted" style="margin-top:6px">• <b>Người kiểm kê:</b> kiểm mã, chụp ảnh, bổ sung mã → chờ duyệt.<br>• <b>Người xác nhận:</b> kiểm tra lại kết quả & bấm Duyệt / Trả lại.<br>• <b>Kiểm & Xác nhận:</b> làm được cả 2 (không tự duyệt mã mình kiểm).</p>
+    <p class="muted" style="margin-top:6px">• <b>Người kiểm kê:</b> kiểm mã, chụp ảnh, bổ sung mã → chờ duyệt.<br>• <b>Người xác nhận:</b> quản lý đợt, phân công, xem giá trị, kiểm kê và duyệt toàn công ty. Không tự duyệt mã mình kiểm hoặc nhận.<br>• <b>Kiểm & Xác nhận:</b> làm được cả 2 (không tự duyệt mã mình kiểm).</p>
     <button class="btn primary block" data-action="save-user" data-id="${x ? x.id : ''}" style="margin-top:12px">💾 Lưu tài khoản</button>
   `);
 }
 
 async function saveUser(userId) {
+  if(!isAdmin()) return;
   const name = ($('#uName').value || '').trim();
   const username = ($('#uUser').value || '').trim().toLowerCase().replace(/\s+/g, '');
   const role = $('#uRole').value;
@@ -1296,7 +1313,7 @@ async function saveUser(userId) {
 
 function openAssignDeptModal(deptId) {
   const d = deptById(deptId); if (!d) return;
-  const checkers = state.users.filter(u => u.active !== false && ['admin', 'checker', 'both'].includes(u.role));
+  const checkers = state.users.filter(u => u.active !== false && ['admin', 'verifier', 'checker', 'both'].includes(u.role));
   const verifiers = state.users.filter(u => u.active !== false && ['admin', 'verifier', 'both'].includes(u.role));
   openModal(`
     <div class="row between"><h3 style="margin:0">👥 Phân công: ${esc(d.name)}</h3><button class="btn sm ghost" data-action="close-modal">✕</button></div>
@@ -1358,7 +1375,7 @@ function openAddAsset(prefill = '', editCode = null, cloneFrom = null) {
   const a = editCode ? findAsset(editCode) : null;
   const src = cloneFrom ? findAsset(cloneFrom) : null;
   const tpl = a || src;
-  const depts = isAdmin() ? state.departments : visibleDepts().filter(d => canCheckDept(d.id));
+  const depts = managesInventory() ? state.departments : visibleDepts().filter(d => canCheckDept(d.id));
   const defDept = a ? a.dept : (ui.dept || (ui.view === 'scan' && $('#scanDept') ? $('#scanDept').value : '') || (depts[0]?.id || ''));
   const cats = [...new Set(state.assets.map(x => x.category).filter(Boolean))];
   openModal(`
@@ -1387,13 +1404,15 @@ function openAddAsset(prefill = '', editCode = null, cloneFrom = null) {
 }
 
 function saveNewAsset(isEdit) {
+  if(!currentUser()||periods.closed)return;
   const code = $('#fCode').value.trim(), name = $('#fName').value.trim(), dept = $('#fDept').value;
   if (!code || !name || !dept) { toast('Vui lòng nhập Mã, Tên và Bộ phận'); return; }
   const sourceCode = ($('#fSourceCode')?.value || '').trim();
   const data = { serial: $('#fSerial').value.trim(), codeHC: ($('#fCodeHC')?.value || '').trim(), codeLab: ($('#fCodeLab')?.value || '').trim(), name, dept, category: $('#fCat').value.trim(), unit: $('#fUnit').value.trim() || 'Cái', qty: $('#fQty').value === '' ? 1 : Number($('#fQty').value), buyDate: ($('#fBuyDate')?.value || '').trim(), location: $('#fLoc').value.trim(), note: $('#fNote').value.trim(), sourceCode };
   const u = currentUser();
+  if(!isEdit&&!canCheckDept(dept)) return;
   if (isEdit) {
-    const a = findAsset(code); Object.assign(a, data);
+    const a = findAsset(code); if(!a||(!managesInventory()&&!(a.isNew&&canCheckAsset(a)&&canCheckDept(dept)))) return; Object.assign(a, data);
     a.history.push({ t: now(), by: u.name, text: 'Sửa thông tin' });
     addLog(`Sửa thông tin: ${code}`, code);
   } else {
@@ -1467,8 +1486,9 @@ function handleCode(code) {
     else { toast(`Không thấy mã "${code}"`); resumeScanner(); }
     return;
   }
+  if (ui.autoConfirm && curDept && a.dept!==curDept && a.status==='transfer') { ui.scanBusy=true; pauseScanner(); openAsset(a.code); return; }
   if (ui.autoConfirm && curDept) {
-    if (a.verifyStatus === 'pending' && canVerifyAsset(a)) {
+    if (a.dept === curDept && a.verifyStatus === 'pending' && canVerifyAsset(a)) {
       approveAsset(a); save(); feedback(true);
       pushScanHistory(`✔️ <b>${esc(a.code)}</b> Đã duyệt xác nhận`);
       toast('✔️ Đã duyệt ' + a.code); updateMini(); return;
@@ -1504,11 +1524,8 @@ function readVnd(value, code) {
   return Number(s);
 }
 function mayReadMoney(a) {
-  const u = currentUser();
-  if (!u || !a) return false;
-  if (u.role === 'verifier') return visibleAssets().includes(a);
-  return ['admin','both'].includes(u.role) && [a.dept, a.status === 'transfer' && a.toDept]
-    .some(id => id && deptById(id)?.verifiers?.includes(u.id));
+  const u=currentUser();
+  return !!a && (managesInventory() || (u?.role==='both' && [a.dept,a.status==='transfer'&&a.toDept].some(id=>id&&deptById(id)?.verifiers?.includes(u.id))));
 }
 function displayMoney(a) {
   const box = $('#moneyBox');
@@ -1545,6 +1562,8 @@ function pickFile(accept, cb) {
 }
 
 function importExcel(replace) {
+  if (!managesInventory() || periods.closed) return;
+  if (replace && !canReplace()) return toast('Đợt đã có kết quả. Chỉ Quản trị được thay thế.');
   if (!window.XLSX) { toast('Chưa tải được thư viện Excel (cần mạng)'); return; }
   pickFile('.xlsx,.xls,.csv', async f => {
     try {
@@ -1574,7 +1593,7 @@ function importExcel(replace) {
       });
       if (!dataRows.length) { toast('File không có dữ liệu tài sản'); return; }
       if (replace && !confirm(`Thay thế toàn bộ ${state.assets.length} tài sản hiện có bằng ${dataRows.length} dòng trong file?`)) return;
-      if (!isAdmin()) return;
+      if (!managesInventory() || periods.closed || (replace&&!canReplace())) return toast('Không được thay thế khi đã có kết quả. Hãy nhập bổ sung.');
       const amounts = new Map();
       const seen = new Set();
       for (const row of dataRows) {
@@ -1628,6 +1647,7 @@ function downloadTemplate() {
 }
 
 function exportExcel(roster=state.users,archiveName='') {
+  if(!managesInventory())return;
   const rosterName=id=>roster.find(u=>u.id===id)?.name||'';
   if (!window.XLSX) { toast('Chưa tải được thư viện Excel'); return; }
   const row = (a, i) => ({
@@ -1688,6 +1708,7 @@ function downloadBlob(content, filename, type) {
   setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 1000);
 }
 async function backup() {
+  if(!isAdmin()) return;
   const name = `kiemke_backup_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.json`;
   const json = JSON.stringify(state);
   try {
@@ -1700,9 +1721,11 @@ async function backup() {
   toast('💾 Đã tải file sao lưu');
 }
 function restore() {
+  if(!isAdmin()) return;
   pickFile('.json,application/json', async f => {
     try {
       const d = JSON.parse(await f.text());
+      if(!isAdmin()||periods.closed)return;
       if (!d.assets || !d.departments) throw new Error('File không đúng định dạng');
       if (!confirm(`Ghi đè dữ liệu hiện tại bằng bản sao lưu (${d.assets.length} tài sản)?`)) return;
       const keepUsers = state.users;
@@ -1808,9 +1831,10 @@ document.addEventListener('click', async e => {
   if (nav && currentUser()) { if (nav.dataset.nav === 'inventory' && ui.view === 'inventory') ui.dept = null; go(nav.dataset.nav); return; }
   const el = e.target.closest('[data-action]'); if (!el) return;
   const act = el.dataset.action, code = el.dataset.code, id = el.dataset.id;
+  if ((adminActions.has(act)&&!isAdmin()) || (managerActions.has(act)&&!managesInventory())) return toast('Tài khoản không có quyền thực hiện thao tác này.');
   if(act.startsWith('period-')) return periodAction(act.slice(7),id);
   switch (act) {
-    case 'do-setup': await doSetup(); break;
+    case 'do-setup': if(!state.users.length) await doSetup(); break;
     case 'do-login': await doLogin(); break;
     case 'logout': doLogout(); break;
     case 'open-help': openHelp(); break;
@@ -1892,7 +1916,7 @@ document.addEventListener('click', async e => {
       list.forEach(a => approveAsset(a)); save(); render(); toast(`✔️ Đã duyệt ${list.length} tài sản`); break;
     }
     case 'save-assignee': {
-      const a = findAsset(editing.code); if (!a || !isAdmin()) return;
+      const a = findAsset(editing.code); if (!a || !managesInventory()) return;
       a.assignedTo = $('#assetAssignee').value;
       addLog(`Phân công ${a.code} cho ${userName(a.assignedTo) || 'cả tổ bộ phận'}`, a.code);
       save(); toast('✅ Đã cập nhật phân công'); render(); break;
@@ -1906,6 +1930,7 @@ document.addEventListener('click', async e => {
     case 'remove-photo': editing.photo = ''; editing.photoTouched = true; $('#photoPrev').classList.add('hidden'); el.remove(); break;
     case 'save-asset': saveAssetFromModal(); break;
     case 'reset-asset': {
+      if(!isAdmin() && currentUser()?.role==='verifier' && findAsset(editing.code)?.checkedById!==currentUser().id) return toast('Hãy trả lại để người kiểm sửa kết quả.');
       const a = findAsset(editing.code); if (!a || !canCheckAsset(a)) return;
       Object.assign(a, { status: 'pending', toDept: '', actualQty: null, checkedAt: '', checkedBy: '', checkedById: '', verifyStatus: '', verifiedBy: '', verifiedById: '', verifiedAt: '', verifyNote: '', receiveStatus: '', receivedBy: '', receivedById: '', receivedAt: '', receiveApprovedBy: '', receiveApprovedById: '', receiveApprovedAt: '', receiveNote: '' });
       a.history.push({ t: now(), by: currentUser().name, text: 'Huỷ kết quả kiểm kê' });
@@ -1913,6 +1938,8 @@ document.addEventListener('click', async e => {
     }
     case 'edit-asset': openAddAsset('', editing.code); break;
     case 'delete-asset': {
+      const item=findAsset(editing?.code);
+      if(!item?.isNew || (!isAdmin() && (currentUser()?.role==='verifier'||!canCheckAsset(item))))return;
       if (!confirm('Xoá mã bổ sung này?')) return;
       state.assets = state.assets.filter(a => a.code !== editing.code); addLog(`Xoá mã bổ sung: ${editing.code}`);
       save(); closeModal(); render(); break;
@@ -1934,7 +1961,8 @@ document.addEventListener('click', async e => {
     case 'import-replace': importExcel(true); break;
     case 'import-append': importExcel(false); break;
     case 'save-session':
-      state.session.org = $('#setOrg').value.trim(); state.session.name = $('#setName').value.trim() || 'Kiểm kê tài sản';
+      if(isAdmin()) state.session.org = $('#setOrg').value.trim();
+      state.session.name = $('#setName').value.trim() || 'Kiểm kê tài sản';
       save(); render(); toast('Đã lưu'); break;
     case 'add-user': openUserModal(); break;
     case 'edit-user': openUserModal(id); break;
