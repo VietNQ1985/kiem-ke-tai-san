@@ -356,6 +356,34 @@ function toast(msg, ms = 2200) {
   const el = $('#toast'); el.textContent = msg; el.classList.remove('hidden');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.add('hidden'), ms);
 }
+function importControl(mode,label,help) {
+  const id='guide-'+mode;
+  return '<div class="importControl"><button class="btn '+(mode==='replace'?'primary':'')+'" data-action="import-'+mode+'" aria-describedby="'+id+'">'+label+'</button>'+
+    '<button type="button" class="importGuide" aria-label="Hướng dẫn '+label.slice(2).trim()+'" aria-describedby="'+id+'" aria-expanded="false">?</button>'+
+    '<div role="tooltip" class="importHint" id="'+id+'">'+esc(help)+'</div></div>';
+}
+function hideImportGuides(){
+  document.querySelectorAll('.importGuide[aria-expanded="true"]').forEach(btn=>btn.setAttribute('aria-expanded','false'));
+}
+document.addEventListener('click',e=>{
+  const btn=e.target.closest('.importGuide');
+  const open=btn && btn.getAttribute('aria-expanded')==='false';
+  hideImportGuides();
+  if(btn) {
+    btn.parentElement.classList.toggle('dismissed',!open);
+    if(open) btn.setAttribute('aria-expanded','true');
+  }
+});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){
+    hideImportGuides();
+    document.querySelectorAll('.importControl').forEach(el=>el.classList.add('dismissed'));
+  }
+});
+for(const ev of ['pointerover','focusin']) document.addEventListener(ev,e=>{
+  const box=e.target.closest('.importControl');
+  if(box && !box.contains(e.relatedTarget)) box.classList.remove('dismissed');
+});
 function tipBtn(text) {
   return `<span class="tip-btn" data-action="tip" data-tip="${esc(text)}" title="${esc(text)}">?</span>`;
 }
@@ -920,8 +948,8 @@ function viewSettings() {
     <p class="muted" style="margin-top:0">Hỗ trợ trực tiếp file Báo cáo danh mục TSCĐ của công ty hoặc file Excel/CSV có cột: <b>Mã tài sản, Mã tài sản - HC, Mã tài sản - Lab, Tên tài sản, Loại tài sản, Số lượng, Ngày mua, Mã bộ phận, Nguyên giá, Giá trị còn lại</b>. Hai cột tiền dùng số nguyên VNĐ. Người xác nhận xem trực tiếp trong chi tiết tài sản. Quyền hiển thị chỉ áp dụng trên giao diện, dữ liệu đồng bộ và bản sao lưu có chứa giá trị tiền.</p>
     <button class="btn block" data-action="template">📄 Tải file Excel mẫu</button>
     <div class="grid2" style="margin-top:8px">
-      <button class="btn primary" data-action="import-replace">📥 Nhập (thay thế)</button>
-      <button class="btn" data-action="import-append">➕ Nhập (bổ sung)</button>
+      ${importControl('replace','📥 Nhập (thay thế)','Dùng khi nhập toàn bộ danh mục. Danh sách mới sẽ thay danh sách hiện tại và xóa kết quả đã kiểm trong đợt này, kể cả mã trùng. Các đợt đã chốt vẫn được giữ.')}
+      ${importControl('append','➕ Nhập (bổ sung)','Dùng khi cần thêm tài sản. Chỉ thêm mã mới, bỏ qua mã trùng và giữ nguyên thông tin cùng kết quả đã kiểm.')}
     </div>
   </div>
   <div class="card">

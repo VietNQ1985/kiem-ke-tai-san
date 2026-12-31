@@ -353,3 +353,12 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 #periodRows .btn { white-space:nowrap; }
 .grid2 label:has(select[id^="period"]) { min-width:0; font-weight:600; }
 #periodA,#periodB { margin-top:6px; width:100%; }
+
+.importControl {display:flex;align-items:center;position:relative;gap:6px;min-width:0}
+.importControl .btn {flex:1;min-width:0;white-space:normal}
+.importGuide {flex:none;cursor:help;border:1px solid var(--primary);border-radius:50%;color:var(--primary);background:var(--primary-soft);width:34px;height:34px;font-size:17px;font-weight:700}
+.importHint {display:none;position:absolute;bottom:100%;right:0;width:min(340px,calc(100vw - 68px));background:#172438;color:white;border-radius:12px;box-shadow:0 5px 16px #0003;z-index:20;line-height:1.5;font-size:14px;padding:12px 14px}
+.importControl:not(.dismissed) button:focus-visible ~ .importHint,.importGuide[aria-expanded=true] + .importHint {display:block}
+@media(hover:hover){.importControl:not(.dismissed):hover .importHint {display:block}}
+@media(max-width:700px){.grid2:has(> .importControl){grid-template-columns:1fr}}
+@media(min-width:701px){.importControl:first-child .importHint{left:0;right:auto}}
