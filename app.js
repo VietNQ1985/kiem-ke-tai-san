@@ -120,7 +120,7 @@ function saveLocal() {
 }
 function save() { saveLocal(); cloudSync(); }
 function loadAuth() { try { return JSON.parse(localStorage.getItem(AUTH_KEY)); } catch { return null; } }
-function saveAuth(a) { moneySession = null; authSession = a; if (a) localStorage.setItem(AUTH_KEY, JSON.stringify(a)); else localStorage.removeItem(AUTH_KEY); }
+function saveAuth(a) { authSession = a; if (a) localStorage.setItem(AUTH_KEY, JSON.stringify(a)); else localStorage.removeItem(AUTH_KEY); }
 
 /* ---------------- Users & Permissions ---------------- */
 function currentUser() {
@@ -322,7 +322,7 @@ let remoteTimer;
 function remoteRender() {
   if ($('#moneyBox')) {
     const item = editing && findAsset(editing.code);
-    if (!item?.money || !mayReadMoney(item)) { moneySession = null; closeModal(); }
+    if (!item?.money || !mayReadMoney(item)) closeModal(); else displayMoney(item);
   }
   clearTimeout(remoteTimer);
   remoteTimer = setTimeout(() => {
@@ -914,7 +914,7 @@ function viewSettings() {
   </div>
   <div class="card">
     <h3>Nhập danh sách tài sản (Excel / CSV)</h3>
-    <p class="muted" style="margin-top:0">Hỗ trợ trực tiếp file Báo cáo danh mục TSCĐ của công ty hoặc file Excel/CSV có cột: <b>Mã tài sản, Mã tài sản - HC, Mã tài sản - Lab, Tên tài sản, Loại tài sản, Số lượng, Ngày mua, Mã bộ phận, Nguyên giá, Giá trị còn lại</b>. Hai cột tiền dùng số nguyên VNĐ. Người được phân công duyệt mở khóa trong chi tiết tài sản.</p>
+    <p class="muted" style="margin-top:0">Hỗ trợ trực tiếp file Báo cáo danh mục TSCĐ của công ty hoặc file Excel/CSV có cột: <b>Mã tài sản, Mã tài sản - HC, Mã tài sản - Lab, Tên tài sản, Loại tài sản, Số lượng, Ngày mua, Mã bộ phận, Nguyên giá, Giá trị còn lại</b>. Hai cột tiền dùng số nguyên VNĐ. Người xác nhận xem trực tiếp trong chi tiết tài sản. Quyền hiển thị chỉ áp dụng trên giao diện, dữ liệu đồng bộ và bản sao lưu có chứa giá trị tiền.</p>
     ${window.SEED_CATALOG ? '<button class="btn block blue" data-action="load-catalog" style="margin-bottom:8px">📥 Nạp danh mục Tentamus (258 TSCĐ · 31 bộ phận)</button>' : ''}
     <button class="btn block" data-action="template">📄 Tải file Excel mẫu</button>
     <div class="grid2" style="margin-top:8px">
@@ -1401,70 +1401,20 @@ function readVnd(value, code) {
 }
 function mayReadMoney(a) {
   const u = currentUser();
-  return !!u && ['admin','verifier','both'].includes(u.role) &&
-    [a.dept, a.status === 'transfer' && a.toDept].some(id => id && deptById(id)?.verifiers?.includes(u.id));
+  if (!u || !a) return false;
+  if (u.role === 'verifier') return visibleAssets().includes(a);
+  return ['admin','both'].includes(u.role) && [a.dept, a.status === 'transfer' && a.toDept]
+    .some(id => id && deptById(id)?.verifiers?.includes(u.id));
 }
-const bytes64 = b => btoa(String.fromCharCode(...new Uint8Array(b)));
-const from64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
-const utf = s => new TextEncoder().encode(s);
-async function moneyKey(password, salt) {
-  const raw = await crypto.subtle.importKey('raw', utf(password), 'PBKDF2', false, ['deriveKey']);
-  return crypto.subtle.deriveKey({name:'PBKDF2', hash:'SHA-256', iterations:600000, salt:from64(salt)}, raw,
-    {name:'AES-GCM', length:256}, false, ['encrypt','decrypt']);
-}
-async function sealMoney(key,salt,code,values) {
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const data = await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:utf(code)},key,utf(JSON.stringify(values)));
-  return {salt,iv:bytes64(iv),data:bytes64(data)};
-}
-async function openMoney(key,a) {
-  const data = await crypto.subtle.decrypt({name:'AES-GCM',iv:from64(a.money.iv),additionalData:utf(a.code)},key,from64(a.money.data));
-  return JSON.parse(new TextDecoder().decode(data));
-}
-let moneySession;
-function askMoneyPassword() {
-  return new Promise(resolve => {
-    const dialog = document.createElement('dialog');
-    dialog.style.cssText = 'border:0;border-radius:16px;width:min(92vw,420px);padding:22px';
-    dialog.innerHTML = `<form><h3>Mật khẩu kế toán</h3><p>Đặt mật khẩu riêng cho file này, tối thiểu 12 ký tự. Chỉ chia sẻ với người duyệt. Nếu quên, cần nhập lại file gốc.</p>
-      <input class="input" type="password" autocomplete="new-password" required minlength="12" placeholder="Mật khẩu kế toán">
-      <input class="input" type="password" autocomplete="new-password" required placeholder="Nhập lại mật khẩu">
-      <p role="alert"></p><button type="button" class="btn">Hủy</button> <button class="btn primary">Mã hóa và nhập</button></form>`;
-    document.body.append(dialog);
-    dialog.onclose = () => {dialog.remove();resolve(null)};
-    dialog.querySelector('button').onclick = () => dialog.close();
-    dialog.querySelector('form').onsubmit = e => {
-      e.preventDefault();
-      const [a,b] = dialog.querySelectorAll('input');
-      if (a.value !== b.value || a.value.trim().length < 12) {
-        dialog.querySelector('[role=alert]').textContent = 'Cần ít nhất 12 ký tự và hai mật khẩu trùng nhau.'; return;
-      }
-      resolve(a.value); dialog.close();
-    };
-    dialog.showModal();
-  });
-}
-async function displayMoney(a) {
+function displayMoney(a) {
   const box = $('#moneyBox');
   if (!box || !mayReadMoney(a)) return;
-  const owner = currentUser().id;
-  const reveal = async key => {
-    const values = await openMoney(key,a);
-    if (!box.isConnected || !mayReadMoney(a) || owner !== currentUser().id) return;
-    moneySession = {owner,key,salt:a.money.salt};
-    const fmt = n => n == null ? '—' : Number(n).toLocaleString('vi-VN') + ' ₫';
-    box.innerHTML = '<dl><dt>Nguyên giá</dt><dd>'+fmt(values[0])+'</dd><dt>Giá trị còn lại</dt><dd>'+fmt(values[1])+'</dd></dl><button type="button" class="btn sm">Khóa lại</button>';
-    box.querySelector('button').onclick = () => {moneySession=null;displayMoney(a)};
-  };
-  if (moneySession?.owner === owner && moneySession.salt === a.money.salt) {
-    try {await reveal(moneySession.key);return} catch {moneySession=null}
+  if (!Array.isArray(a.money)) {
+    box.textContent = 'Giá trị đã mã hóa ở phiên bản cũ. Cần nhập lại từ file Excel gốc.';
+    return;
   }
-  box.innerHTML = '<label class="lbl">Giá trị tài sản · Kế toán</label><input type="password" class="input" autocomplete="off" placeholder="Mật khẩu kế toán"><button type="button" class="btn">Mở khóa</button>';
-  box.querySelector('button').onclick = async () => {
-    const input = box.querySelector('input');
-    try {await reveal(await moneyKey(input.value,a.money.salt))} catch {toast('Sai mật khẩu hoặc dữ liệu không hợp lệ')}
-    input.value='';
-  };
+  const fmt = n => Number.isSafeInteger(n) ? n.toLocaleString('vi-VN') + ' ₫' : '—';
+  box.innerHTML = '<dl><dt>Nguyên giá</dt><dd>'+fmt(a.money[0])+'</dd><dt>Giá trị còn lại</dt><dd>'+fmt(a.money[1])+'</dd></dl>';
 }
 
 const COLS = {
@@ -1512,7 +1462,6 @@ function importExcel(replace) {
       if (!dataRows.length) { toast('File không có dữ liệu tài sản'); return; }
       if (replace && !confirm(`Thay thế toàn bộ ${state.assets.length} tài sản hiện có bằng ${dataRows.length} dòng trong file?`)) return;
       if (!isAdmin()) return;
-      const owner = currentUser().id;
       const amounts = new Map();
       const seen = new Set();
       for (const row of dataRows) {
@@ -1522,14 +1471,7 @@ function importExcel(replace) {
         const pair = [readVnd(row[map.cost],code), readVnd(row[map.residual],code)];
         if (pair.some(v => v !== null)) amounts.set(code,pair);
       }
-      if (amounts.size) {
-        const password = await askMoneyPassword();
-        if (!password) return;
-        const salt = bytes64(crypto.getRandomValues(new Uint8Array(16)));
-        const key = await moneyKey(password,salt);
-        for (const [code,pair] of amounts) amounts.set(code, await sealMoney(key,salt,code,pair));
-      }
-      if (!isAdmin() || currentUser().id !== owner) return;
+
       if (replace) state.assets = [];
       let added = 0, skipped = 0;
       dataRows.forEach(r => {
