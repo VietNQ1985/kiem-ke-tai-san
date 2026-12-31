@@ -88,7 +88,7 @@ function periodReview(){
 }
 function periodRows(){
   const q=norm(periods.search||''), d=periods.diff,p=periods.detail;
-  const rows=(d?d.rows:p.assets).filter(r=>(!d||!periods.filter||periods.filter==='Tất cả'||r.tags.includes(periods.filter))&&norm(r.code+' '+r.name).includes(q));
+  const rows=(d?d.rows:p.assets).filter(r=>(!d||!periods.filter||periods.filter==='Tất cả'||r.tags.includes(periods.filter))&&norm(r.code+' '+r.name+' '+(r.serial||'')).includes(q));
   const side=v=>v.length?esc([v[0]+(v[1]?' → '+v[1]:''),'SL sổ '+v[2]+' / thực tế '+v[3],...v.slice(4,8)].filter(Boolean).join(' · ')):'Không có mã';
   const page=Math.min(periods.page||0,Math.max(0,Math.ceil(rows.length/30)-1));
   return `<div class="periodRow"><b>${rows.length} mã</b><div class="row">${page?periodButton('page','‹ Trước','sm',String(page-1)):''}${(page+1)*30<rows.length?periodButton('page','Tiếp ›','sm',String(page+1)):''}</div></div>`+
@@ -119,7 +119,7 @@ function periodDiffExcel(d) {
 async function periodAsset(code) {
   const p=periods.detail,a=p.assets.find(x=>x.code===code);
   if(!a) return;
-  const fields=[['Bộ phận',periodDept(p,a.dept)],['Chuyển đến',periodDest(p,a)],['SL sổ sách',a.qty],['SL thực tế',a.actualQty],['Kết quả',periodStatus(a)],['Hiện trạng',a.condition],['Người kiểm',a.checkedBy],['Ngày kiểm',fmtTime(a.checkedAt)],['Duyệt',periodVerify(a)],['Người duyệt',a.verifiedBy],['Ngày duyệt',fmtTime(a.verifiedAt)],['Vị trí',a.location],['Mã HC',a.codeHC],['Mã Lab',a.codeLab],['Ngày mua',a.buyDate],['Phân riêng',p.users.find(u=>u.id===a.assignedTo)?.name],['Người nhận',a.receivedBy],['Thời gian nhận',fmtTime(a.receivedAt)],['Duyệt nhận',a.receiveApprovedBy],['Ngày duyệt nhận',fmtTime(a.receiveApprovedAt)],['Ghi chú',a.note],['Lý do trả lại',a.verifyNote||a.receiveNote]];
+  const fields=[['Bộ phận',periodDept(p,a.dept)],['Chuyển đến',periodDest(p,a)],['SL sổ sách',a.qty],['SL thực tế',a.actualQty],['Kết quả',periodStatus(a)],['Hiện trạng',a.condition],['Người kiểm',a.checkedBy],['Ngày kiểm',fmtTime(a.checkedAt)],['Duyệt',periodVerify(a)],['Người duyệt',a.verifiedBy],['Ngày duyệt',fmtTime(a.verifiedAt)],['Vị trí',a.location],['Mã HC',a.codeHC],['Mã Lab',a.codeLab],['Số S/N',a.serial],['Ngày mua',a.buyDate],['Phân riêng',p.users.find(u=>u.id===a.assignedTo)?.name],['Người nhận',a.receivedBy],['Thời gian nhận',fmtTime(a.receivedAt)],['Duyệt nhận',a.receiveApprovedBy],['Ngày duyệt nhận',fmtTime(a.receiveApprovedAt)],['Ghi chú',a.note],['Lý do trả lại',a.verifyNote||a.receiveNote]];
   if(Array.isArray(a.money)&&p.departments.some(d=>(d.id===a.dept||d.id===a.toDept)&&d.verifiers?.includes(currentUser().id))){
     fields.push(['Nguyên giá',a.money[0]?.toLocaleString('vi-VN')],['Giá trị còn lại',a.money[1]?.toLocaleString('vi-VN')]);
   }
@@ -215,7 +215,7 @@ const guides = {
   'period-filter':['Lọc kết quả so sánh','Chọn một nhóm để xem mã liên quan. Một mã có thể vừa chuyển bộ phận vừa thay đổi số lượng, nên tổng các nhóm có thể lớn hơn tổng số mã.'],
   'period-asset':['Chi tiết tài sản','Xem thông tin đã lưu tại thời điểm chốt, gồm ảnh nếu có, người kiểm, người duyệt và lịch sử xử lý.'],
   'save-session':['Lưu thông tin đợt','Cập nhật tên đơn vị và tên đợt hiện tại. Để bắt đầu đợt khác, hãy vào Quản lý đợt và chốt đợt đang làm.'],
-  template:['Tải file Excel mẫu','Tải mẫu để xem tên cột và cách nhập. Thay dòng ví dụ bằng dữ liệu thật trước khi nhập. Mỗi tài sản cần một mã riêng.'],
+  template:['Tải file Excel mẫu','Tải mẫu để xem tên cột và cách nhập. Nhập Số S/N ở định dạng Văn bản để giữ số 0 đầu. Thay dòng ví dụ bằng dữ liệu thật trước khi nhập. Mỗi tài sản cần một mã riêng.'],
   backup:['Sao lưu dữ liệu','Tải file JSON của đợt hiện tại. File có thông tin tài khoản và có thể chứa dữ liệu nhạy cảm. Hãy lưu ở nơi an toàn. Muốn lưu lịch sử từng đợt, dùng Chốt đợt.'],
   restore:['Khôi phục dữ liệu','Dữ liệu trong file JSON sẽ ghi đè đợt hiện tại và có thể thay cả tài khoản. Hãy sao lưu trước. Nếu chỉ muốn xem đợt cũ, chọn Quản lý đợt.'],
   'reset-results':['Làm lại kết quả','Xóa kết quả, ảnh và các mã bổ sung thủ công của đợt đang làm. Tài sản gốc trở về Chưa kiểm. Muốn giữ kết quả để đối chiếu, hãy chốt đợt trước khi tạo đợt mới.'],

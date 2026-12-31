@@ -81,7 +81,7 @@ function normalizeAsset(a) {
 
 function newAsset(o) {
   return normalizeAsset({
-    code: String(o.code).trim(), codeHC: String(o.codeHC || '').trim(), codeLab: String(o.codeLab || '').trim(),
+    code: String(o.code).trim(), serial: String(o.serial ?? '').trim(), codeHC: String(o.codeHC || '').trim(), codeLab: String(o.codeLab || '').trim(),
     name: o.name || '', dept: o.dept || '', category: o.category || '',
     unit: o.unit || 'Cái', qty: (o.qty === '' || o.qty == null) ? 1 : Number(o.qty), buyDate: String(o.buyDate || '').trim(), location: o.location || '',
     assignedTo: o.assignedTo || '', sourceCode: o.sourceCode || '',
@@ -699,7 +699,7 @@ function viewInventory() {
   <div class="muted" style="font-size:12px;margin:4px 0 8px">${esc(teamSummary(d))}</div>
   ${statusBar(ds, incoming.length, p.incApproved)}
   <div class="row" style="margin-top:12px">
-    <input id="searchBox" class="input" placeholder="🔍 Tìm mã, tên, vị trí..." value="${esc(ui.q)}" autocomplete="off" />
+    <input id="searchBox" class="input" placeholder="🔍 Tìm mã, S/N, tên, vị trí..." value="${esc(ui.q)}" autocomplete="off" />
     <button class="btn" data-action="goto-scan" title="Quét mã">📷</button>
   </div>
   <div class="chips">${chips.map(([k, l, n]) => `<button class="chip ${ui.filter === k ? 'active' : ''}" data-action="filter" data-f="${k}">${l} (${n})</button>`).join('')}</div>
@@ -721,7 +721,7 @@ function invListHTML() {
     if (ui.filter === 'v_rejected') return a.verifyStatus === 'rejected';
     return a.status === ui.filter;
   });
-  if (q) list = list.filter(a => norm(a.code + ' ' + (a.codeHC || '') + ' ' + (a.codeLab || '') + ' ' + a.name + ' ' + a.location + ' ' + a.category + ' ' + (a.buyDate || '') + ' ' + userName(a.assignedTo)).includes(q));
+  if (q) list = list.filter(a => norm(a.code + ' ' + (a.codeHC || '') + ' ' + (a.codeLab || '') + ' ' + (a.serial || '') + ' ' + a.name + ' ' + a.location + ' ' + a.category + ' ' + (a.buyDate || '') + ' ' + userName(a.assignedTo)).includes(q));
   const rank = a => a.verifyStatus === 'rejected' ? 0 : a.status === 'pending' ? 1 : a.verifyStatus === 'pending' ? 2 : 3;
   list.sort((a, b) => rank(a) - rank(b) || a.code.localeCompare(b.code));
   const more = q && !list.length && canCheckDept(ui.dept) ? `<div class="empty">Không tìm thấy "${esc(ui.q)}".<br><button class="btn sm primary" style="margin-top:8px" data-action="add-asset-q">＋ Bổ sung mã "${esc(ui.q)}"</button></div>` : '';
@@ -765,7 +765,7 @@ function assetRow(a) {
       <div class="codes">
         <span class="code-pill">${esc(a.code)}</span>
         ${isIncomingView ? `<span class="badge new">📥 NHẬN TỪ ${esc(deptName(a.dept))}</span>` : ''}
-        ${labTag}${hcDiff}
+        ${labTag}${hcDiff}${a.serial ? `<span class="subcode-pill" style="overflow-wrap:anywhere;white-space:normal">S/N: ${esc(a.serial)}</span>` : ''}
         ${a.isNew ? '<span class="badge new">MỚI</span>' : ''}
         ${(a.photo || a.hasPhoto) ? '<span>📷</span>' : ''}
       </div>
@@ -946,7 +946,7 @@ function viewSettings() {
   </div>
   <div class="card">
     <h3>Nhập danh sách tài sản (Excel / CSV)</h3>
-    <p class="muted" style="margin-top:0">Hỗ trợ trực tiếp file Báo cáo danh mục TSCĐ của công ty hoặc file Excel/CSV có cột: <b>Mã tài sản, Mã tài sản - HC, Mã tài sản - Lab, Tên tài sản, Loại tài sản, Số lượng, Ngày mua, Mã bộ phận, Nguyên giá, Giá trị còn lại</b>. Hai cột tiền dùng số nguyên VNĐ. Người xác nhận xem trực tiếp trong chi tiết tài sản. Quyền hiển thị chỉ áp dụng trên giao diện, dữ liệu đồng bộ và bản sao lưu có chứa giá trị tiền.</p>
+    <p class="muted" style="margin-top:0">Hỗ trợ trực tiếp file Báo cáo danh mục TSCĐ của công ty hoặc file Excel/CSV có cột: <b>Mã tài sản, Mã tài sản - HC, Mã tài sản - Lab, Số S/N, Tên tài sản, Loại tài sản, Số lượng, Ngày mua, Mã bộ phận, Nguyên giá, Giá trị còn lại</b>. Hai cột tiền dùng số nguyên VNĐ. Người xác nhận xem trực tiếp trong chi tiết tài sản. Quyền hiển thị chỉ áp dụng trên giao diện, dữ liệu đồng bộ và bản sao lưu có chứa giá trị tiền.</p>
     <button class="btn block" data-action="template">📄 Tải file Excel mẫu</button>
     <div class="grid2" style="margin-top:8px">
       ${importControl('replace','📥 Nhập (thay thế)','Dùng khi nhập toàn bộ danh mục. Danh sách mới sẽ thay danh sách hiện tại và xóa kết quả đã kiểm trong đợt này, kể cả mã trùng. Các đợt đã chốt vẫn được giữ.')}
@@ -1026,6 +1026,7 @@ function openAsset(code) {
     <dl class="kv" style="margin:12px 0">
       <dt>Bộ phận</dt><dd>${esc(deptName(a.dept))}</dd>
       ${a.codeHC ? `<dt>Mã TS - HC</dt><dd>${esc(a.codeHC)}</dd>` : ''}
+      ${a.serial ? `<dt>Số S/N</dt><dd style="overflow-wrap:anywhere">${esc(a.serial)}</dd>` : ''}
       ${a.codeLab ? `<dt>Mã TS - Lab</dt><dd>${esc(a.codeLab)}</dd>` : ''}
       ${a.sourceCode ? `<dt>Lấy từ mã cũ</dt><dd>${esc(a.sourceCode)}</dd>` : ''}
       ${a.assignedTo ? `<dt>Phân riêng cho</dt><dd>👤 ${esc(userName(a.assignedTo))}</dd>` : ''}
@@ -1257,7 +1258,7 @@ function openPickOldAsset() {
 function renderOldAssetList(qStr) {
   const q = norm(qStr);
   let list = state.assets;
-  if (q) list = list.filter(a => norm(a.code + ' ' + (a.codeHC || '') + ' ' + (a.codeLab || '') + ' ' + a.name + ' ' + deptName(a.dept)).includes(q));
+  if (q) list = list.filter(a => norm(a.code + ' ' + (a.codeHC || '') + ' ' + (a.codeLab || '') + ' ' + (a.serial || '') + ' ' + a.name + ' ' + deptName(a.dept)).includes(q));
   const top = list.slice(0, 40);
   if (!top.length) return '<div class="empty">Không tìm thấy mã cũ phù hợp</div>';
   return top.map(a => `
@@ -1302,6 +1303,7 @@ function openAddAsset(prefill = '', editCode = null, cloneFrom = null) {
     <div class="grid2">
       <div><label class="lbl">Mã TS - HC</label><input id="fCodeHC" class="input" value="${esc(a ? a.codeHC : '')}" /></div>
       <div><label class="lbl">Mã TS - Lab</label><input id="fCodeLab" class="input" value="${esc(a ? a.codeLab : '')}" /></div>
+      <div><label class="lbl" for="fSerial">Số S/N</label><input id="fSerial" class="input" value="${esc(a?.serial || '')}" /></div>
       <div><label class="lbl">Loại tài sản</label><input id="fCat" class="input" list="catList" value="${esc(tpl?.category)}" /><datalist id="catList">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
       <div><label class="lbl">ĐVT</label><input id="fUnit" class="input" value="${esc(tpl?.unit || 'Cái')}" /></div>
       <div><label class="lbl">Số lượng</label><input id="fQty" class="input" type="number" inputmode="numeric" min="0" value="${a ? a.qty : 1}" /></div>
@@ -1318,7 +1320,7 @@ function saveNewAsset(isEdit) {
   const code = $('#fCode').value.trim(), name = $('#fName').value.trim(), dept = $('#fDept').value;
   if (!code || !name || !dept) { toast('Vui lòng nhập Mã, Tên và Bộ phận'); return; }
   const sourceCode = ($('#fSourceCode')?.value || '').trim();
-  const data = { codeHC: ($('#fCodeHC')?.value || '').trim(), codeLab: ($('#fCodeLab')?.value || '').trim(), name, dept, category: $('#fCat').value.trim(), unit: $('#fUnit').value.trim() || 'Cái', qty: $('#fQty').value === '' ? 1 : Number($('#fQty').value), buyDate: ($('#fBuyDate')?.value || '').trim(), location: $('#fLoc').value.trim(), note: $('#fNote').value.trim(), sourceCode };
+  const data = { serial: $('#fSerial').value.trim(), codeHC: ($('#fCodeHC')?.value || '').trim(), codeLab: ($('#fCodeLab')?.value || '').trim(), name, dept, category: $('#fCat').value.trim(), unit: $('#fUnit').value.trim() || 'Cái', qty: $('#fQty').value === '' ? 1 : Number($('#fQty').value), buyDate: ($('#fBuyDate')?.value || '').trim(), location: $('#fLoc').value.trim(), note: $('#fNote').value.trim(), sourceCode };
   const u = currentUser();
   if (isEdit) {
     const a = findAsset(code); Object.assign(a, data);
@@ -1454,6 +1456,7 @@ const COLS = {
   residual: ['gia tri con lai','gtcl','gia tri con lai (vnd)','gia tri con lai (vnđ)'],
   code: ['ma tai san', 'ma ts', 'ma', 'code', 'so the'],
   codeHC: ['ma tai san - hc', 'ma ts - hc', 'ma hc'],
+  serial: ['so s/n','s/n','sn','so sn','serial','serial number','serial no','serial no.','so serial','so seri','so se-ri','so se ri'],
   codeLab: ['ma tai san - lab', 'ma ts - lab', 'ma lab'],
   name: ['ten tai san', 'ten ts', 'ten', 'name'],
   dept: ['ma bo phan', 'bo phan', 'phong ban', 'don vi su dung', 'phong', 'department'],
@@ -1486,6 +1489,14 @@ function importExcel(replace) {
         const idx = headers.findIndex(h => aliases.includes(norm(h)));
         if (idx >= 0) map[field] = idx;
       }
+      if (map.serial != null) {
+        const sheet=wb.Sheets[wb.SheetNames[0]];
+        const start=XLSX.utils.decode_range(sheet['!ref']).s;
+        for(let i=hdrIdx+1;i<raw.length;i++){
+          const cell=sheet[XLSX.utils.encode_cell({r:start.r+i,c:start.c+map.serial})];
+          raw[i][map.serial]=String(cell?.w ?? cell?.v ?? '').trim();
+        }
+      }
       const dataRows = raw.slice(hdrIdx + 1).filter(r => {
         const code = String(r[map.code] ?? '').trim();
         const name = String(r[map.name] ?? '').trim();
@@ -1515,7 +1526,7 @@ function importExcel(replace) {
         let hc = map.codeHC != null ? String(r[map.codeHC] ?? '').trim() : '';
         if (hc === '.') hc = '';
         state.assets.push(newAsset({
-          code, codeHC: hc,
+          code, codeHC: hc, serial: map.serial == null ? '' : r[map.serial],
           codeLab: map.codeLab != null ? String(r[map.codeLab] ?? '').trim() : '',
           name: String(r[map.name] ?? '').trim(), dept: d.id,
           category: map.category != null ? String(r[map.category] ?? '').trim() : '',
@@ -1538,10 +1549,10 @@ function importExcel(replace) {
 function downloadTemplate() {
   if (!window.XLSX) { toast('Chưa tải được thư viện Excel'); return; }
   const data = [
-    { 'Mã tài sản': 'AL.2507.001', 'Mã tài sản - HC': 'AL.2507.001', 'Mã tài sản - Lab': 'HC/EQ/ISO01.09', 'Tên tài sản': 'Máy nghiền bi', 'Loại tài sản': 'TSCD01', 'Số lượng': 1, 'Ngày mua': '2025-07-04', 'Mã bộ phận': 'SG-LSG-DV', 'Nguyên giá': 12000000, 'Giá trị còn lại': 8000000, 'Vị trí': '', 'Ghi chú': '' },
+    { 'Mã tài sản': 'AL.2507.001', 'Mã tài sản - HC': 'AL.2507.001', 'Mã tài sản - Lab': 'HC/EQ/ISO01.09', 'Số S/N': '00123456', 'Tên tài sản': 'Máy nghiền bi', 'Loại tài sản': 'TSCD01', 'Số lượng': 1, 'Ngày mua': '2025-07-04', 'Mã bộ phận': 'SG-LSG-DV', 'Nguyên giá': 12000000, 'Giá trị còn lại': 8000000, 'Vị trí': '', 'Ghi chú': '' },
   ];
   const wb = XLSX.utils.book_new(); const ws = XLSX.utils.json_to_sheet(data);
-  ws['!cols'] = [16, 16, 18, 32, 12, 10, 12, 16, 19, 21, 14, 20].map(w => ({ wch: w }));
+  ws['!cols'] = [16, 16, 18, 22, 32, 12, 10, 12, 16, 19, 21, 14, 20].map(w => ({ wch: w }));
   XLSX.utils.book_append_sheet(wb, ws, 'DanhMucTSCD');
   XLSX.writeFile(wb, 'mau_danh_muc_tai_san.xlsx');
 }
@@ -1550,7 +1561,7 @@ function exportExcel(roster=state.users,archiveName='') {
   const rosterName=id=>roster.find(u=>u.id===id)?.name||'';
   if (!window.XLSX) { toast('Chưa tải được thư viện Excel'); return; }
   const row = (a, i) => ({
-    'STT': i + 1, 'Mã tài sản': a.code, 'Mã TS - HC': a.codeHC || '', 'Mã TS - Lab': a.codeLab || '',
+    'STT': i + 1, 'Mã tài sản': a.code, 'Mã TS - HC': a.codeHC || '', 'Mã TS - Lab': a.codeLab || '', 'Số S/N': a.serial || '',
     'Tên tài sản': a.name, 'Mã bộ phận': deptName(a.dept),
     'Phân riêng': rosterName(a.assignedTo), 'Loại tài sản': a.category, 'ĐVT': a.unit,
     'SL sổ sách': a.qty, 'SL thực tế': a.actualQty ?? '', 'Chênh lệch': a.actualQty != null ? a.actualQty - a.qty : '',
