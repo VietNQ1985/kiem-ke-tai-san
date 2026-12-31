@@ -569,6 +569,7 @@ function render() {
   const v = $('#view');
   const views = { periods:periodList, review:periodReview, dashboard: viewDashboard, inventory: viewInventory, scan: viewScan, report: viewReport, settings: viewSettings };
   v.innerHTML = (isAdmin() && ['dashboard','settings','report'].includes(ui.view)?periodLink():'')+views[ui.view]();
+  attachGuides(v);
   v.classList.toggle('has-fab', ui.view === 'inventory');
   if (ui.view === 'scan') setTimeout(startScanner, 50);
 }
@@ -916,7 +917,7 @@ function viewSettings() {
   </div>
   ${isAdmin() ? `
   <div class="card">
-    <div class="row between"><h3 style="margin:0">👥 Tài khoản người dùng (${state.users.length})</h3><button class="btn sm primary" data-action="add-user">＋ Tạo user</button></div>
+    <div class="row between"><h3 style="margin:0">👥 Tài khoản người dùng (${state.users.length}) ${guideButton('add-user')}</h3><button class="btn sm primary" data-action="add-user">＋ Tạo user</button></div>
     <div style="margin-top:8px">${state.users.map(x => {
       const xr = ROLES[x.role] || { label: x.role, cls: '' };
       return `<div class="row between activity">
@@ -930,7 +931,7 @@ function viewSettings() {
     }).join('')}</div>
   </div>
   <div class="card">
-    <div class="row between"><h3 style="margin:0">🏢 Bộ phận & Phân công (${state.departments.length})</h3><button class="btn sm primary" data-action="add-dept">＋ Thêm</button></div>
+    <div class="row between"><h3 style="margin:0">🏢 Bộ phận & Phân công (${state.departments.length}) ${guideButton('add-dept')}</h3><button class="btn sm primary" data-action="add-dept">＋ Thêm</button></div>
     ${state.departments.map(d => `<div class="activity">
       <div class="row between"><span><b>🏢 ${esc(d.name)}</b> <span class="muted">(${deptAssets(d.id).length})</span></span>
       <span class="row"><button class="btn sm primary" data-action="assign-dept" data-id="${d.id}">👥 Phân công</button><button class="btn sm" data-action="rename-dept" data-id="${d.id}">✏️</button><button class="btn sm" data-action="del-dept" data-id="${d.id}">🗑️</button></span></div>
@@ -968,8 +969,8 @@ function viewSettings() {
 }
 
 /* ---------------- Modal & Workflows ---------------- */
-function openModal(html) { $('#modalBody').innerHTML = html; $('#modal').classList.remove('hidden'); document.body.style.overflow = 'hidden'; const sh = $('.modal-sheet'); if (sh) sh.scrollTop = 0; }
-function closeModal() { $('#modal').classList.add('hidden'); $('#modalBody').innerHTML = ''; document.body.style.overflow = ''; if (ui.view === 'scan') resumeScanner(); }
+function openModal(html) { $('#modalBody').innerHTML = html; attachGuides($('#modalBody')); $('#modal').classList.remove('hidden'); document.body.style.overflow = 'hidden'; const sh = $('.modal-sheet'); if (sh) sh.scrollTop = 0; }
+function closeModal() { hideGuide(); $('#modal').classList.add('hidden'); $('#modalBody').innerHTML = ''; document.body.style.overflow = ''; if (ui.view === 'scan') resumeScanner(); }
 
 let editing = null;
 

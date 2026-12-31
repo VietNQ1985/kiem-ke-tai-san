@@ -25,18 +25,18 @@ function periodList(){
   const h=periods.history, s=stats(state.assets);
   const options=[...(!periods.closed && s.total?[{id:'live',name:state.session.name+' (đang kiểm)'}]:[]),...h];
   const select=(id,index)=>`<select id="${id}" class="input">${options.map((p,i)=>`<option value="${esc(p.id)}" ${i===index?'selected':''}>${esc(p.name)}</option>`).join('')}</select>`;
-  return `<div class="row between"><h2>Quản lý đợt kiểm kê</h2>${periods.closed?'<button class="btn sm" data-action="logout">Đăng xuất</button>':'<button class="btn sm" data-nav="settings">Cài đặt</button>'}</div>
+  return `<div class="row between"><h2>Quản lý đợt kiểm kê ${guideButton('period-list')}</h2>${periods.closed?'<button class="btn sm" data-action="logout">Đăng xuất</button>':'<button class="btn sm" data-nav="settings">Cài đặt</button>'}</div>
   <section class="card periodHero">${periods.closed?`<b>Đã chốt · ${esc(h[0]?.name)}</b><p class="muted">Kết quả được lưu riêng. Đợt mới dùng chung tài khoản và bắt đầu với danh mục trống.</p>
     ${periodButton('new','＋ Tạo đợt mới','primary')}`:`
     <div class="muted">ĐANG KIỂM KÊ</div><h3>${esc(state.session.name)}</h3>
     <p>${s.total} tài sản · ${s.done} đã kiểm · ${s.vApproved} đã duyệt</p>
     <div class="row periodWrap"><button class="btn primary" data-nav="inventory">Tiếp tục kiểm kê</button>
     <button class="btn" data-nav="settings">Nhập Excel / Đổi tên</button>
-    ${s.total?periodButton('close','Chốt đợt','red'):'<span class="muted">Nhập danh mục trước khi chốt đợt.</span>'}</div>`}</section>
-  <section class="card"><h3>So sánh hai đợt</h3>${options.length<2?'<p class="muted">Cần hai đợt có tài sản để so sánh. Có thể chọn cả đợt đang kiểm kê.</p>':`
+    ${s.total?periodButton('close','Chốt đợt','red'):'<span class="muted">Nhập danh mục trước khi chốt đợt.</span>'+guideButton('period-close')}</div>`}</section>
+  <section class="card"><h3>So sánh hai đợt ${guideButton('period-compare')}</h3>${options.length<2?'<p class="muted">Cần hai đợt có tài sản để so sánh. Có thể chọn cả đợt đang kiểm kê.</p>':`
     <div class="grid2"><label>Đợt trước${select('periodA',1)}</label><label>Đợt sau${select('periodB',0)}</label></div>
     ${periodButton('compare','So sánh theo mã tài sản','block primary periodGap')}`}</section>
-  <section class="card"><h3>Đã chốt (${h.length})</h3>${h.map(p=>`<div class="periodRow"><div><b>${esc(p.name)}</b><div class="muted">${fmtTime(p.closedAt)} · ${esc(p.by)} · ${p.count} tài sản · ${p.photos} ảnh</div></div><div class="row">${periodButton('view','Xem','sm primary',p.id)}${periodButton('excel','Xuất Excel','sm',p.id)}</div></div>`).join('')||'<p class="muted">Chưa có đợt nào được chốt.</p>'}</section>`;
+  <section class="card"><h3>Đã chốt (${h.length}) ${guideButton('period-view')}</h3>${h.map(p=>`<div class="periodRow"><div><b>${esc(p.name)}</b><div class="muted">${fmtTime(p.closedAt)} · ${esc(p.by)} · ${p.count} tài sản · ${p.photos} ảnh</div></div><div class="row">${periodButton('view','Xem','sm primary',p.id)}${periodButton('excel','Xuất Excel','sm',p.id)}</div></div>`).join('')||'<p class="muted">Chưa có đợt nào được chốt.</p>'}</section>`;
 }
 const periodDept=(p,id)=>p.departments.find(d=>d.id===id)?.name||'—';
 const periodStatus=a=>STATUS[a.status]?.label||'Chưa kiểm';
@@ -76,7 +76,7 @@ function periodReview(){
   const s=p&&stats(p.assets);
   return `<div class="row between">${periodButton('list','‹ Quản lý đợt','sm')}${d?periodButton('diffexcel','Xuất so sánh','sm primary'):periodButton('excel','Xuất Excel','sm primary',p.id)}</div>
     <h2>${d?esc(d.from)+' → '+esc(d.to):esc(p.session.name)}</h2>
-    <section class="card">${d?`<p class="muted">Tăng / giảm là mã xuất hiện / vắng mặt ở đợt sau. Một mã có thể thuộc nhiều nhóm. Dấu — là chưa có số liệu. So sánh không bao gồm giá trị tiền.</p>
+    <section class="card">${d?`<p class="muted">${guideButton('period-filter')} Tăng / giảm là mã xuất hiện / vắng mặt ở đợt sau. Một mã có thể thuộc nhiều nhóm. Dấu — là chưa có số liệu. So sánh không bao gồm giá trị tiền.</p>
     <div class="row periodWrap">${['Tất cả',...tags].map(t=>periodButton('filter',t+' · '+d.rows.filter(r=>t==='Tất cả'||r.tags.includes(t)).length,'sm '+((periods.filter||'Tất cả')===t?'primary':''),t)).join('')}</div>`:
     `<b>Chỉ xem · ${s.total} tài sản · ${s.done} đã kiểm · ${s.vApproved} đã duyệt</b><p class="muted">Chốt bởi ${esc(p.by)} · ${fmtTime(p.closedAt)}</p>
     <details><summary>Phân công (${p.departments.length})</summary>${p.departments.map(dep=>{
@@ -199,3 +199,116 @@ async function periodAction(act,id){
 document.addEventListener('input',e=>{
   if(e.target.id==='periodSearch'){periods.search=e.target.value;periods.page=0;$('#periodRows').innerHTML=periodRows()}
 });
+
+
+// Hướng dẫn dùng chung cho chuột, bàn phím và màn hình cảm ứng.
+const guides = {
+  'period-list':['Quản lý đợt','Xem đợt đang kiểm kê, chốt kết quả và tra cứu các đợt cũ. Sau khi chốt, bạn có thể tạo đợt mới để nhập danh mục riêng.'],
+  'period-close':['Chốt đợt','Đợi tất cả thiết bị đồng bộ. Kiểm tra các mã chưa kiểm hoặc chưa duyệt trước khi xác nhận. Sau khi chốt, kết quả, ảnh và nhật ký của đợt này chỉ được xem, không thể sửa trong ứng dụng.'],
+  'period-new':['Tạo đợt mới','Giữ các tài khoản và bắt đầu với danh mục trống. Bạn có thể kế thừa bộ phận và phân công. Sau khi tạo, vào Cài đặt để nhập Excel.'],
+  'period-create':['Tạo đợt mới','Chọn tên riêng và năm kiểm kê. Khi xác nhận, tất cả thiết bị sẽ chuyển sang đợt mới. Đợt vừa chốt vẫn có trong lịch sử.'],
+  inherit:['Kế thừa phân công','Bật để sao chép bộ phận, người kiểm và người xác nhận. Tắt để tạo bộ phận theo file Excel mới. Cả hai cách đều giữ tài khoản và không sao chép tài sản.'],
+  'period-compare':['So sánh hai đợt','Chọn đợt trước làm mốc, rồi chọn đợt sau. Ứng dụng ghép theo mã tài sản. Mã chỉ có ở đợt sau là tăng, chỉ có ở đợt trước là giảm. Đổi thứ tự sẽ đảo kết quả tăng và giảm.'],
+  'period-view':['Xem đợt đã chốt','Tra cứu kết quả, ảnh, người kiểm và người duyệt mà không thay đổi đợt hiện tại. Chọn Chi tiết cạnh từng mã để xem thêm.'],
+  'period-excel':['Xuất Excel đợt đã chốt','Tải báo cáo 11 trang tính của đợt đã chọn, gồm danh mục, kết quả duyệt, điều chuyển và nhật ký. Ảnh xem trong Chi tiết tài sản.'],
+  'period-diffexcel':['Xuất so sánh','Tải tất cả mã của hai đợt, kể cả mã đang ẩn do bộ lọc. File có số liệu trước và sau, không bao gồm hai cột tiền.'],
+  'period-filter':['Lọc kết quả so sánh','Chọn một nhóm để xem mã liên quan. Một mã có thể vừa chuyển bộ phận vừa thay đổi số lượng, nên tổng các nhóm có thể lớn hơn tổng số mã.'],
+  'period-asset':['Chi tiết tài sản','Xem thông tin đã lưu tại thời điểm chốt, gồm ảnh nếu có, người kiểm, người duyệt và lịch sử xử lý.'],
+  'save-session':['Lưu thông tin đợt','Cập nhật tên đơn vị và tên đợt hiện tại. Để bắt đầu đợt khác, hãy vào Quản lý đợt và chốt đợt đang làm.'],
+  template:['Tải file Excel mẫu','Tải mẫu để xem tên cột và cách nhập. Thay dòng ví dụ bằng dữ liệu thật trước khi nhập. Mỗi tài sản cần một mã riêng.'],
+  backup:['Sao lưu dữ liệu','Tải file JSON của đợt hiện tại. File có thông tin tài khoản và có thể chứa dữ liệu nhạy cảm. Hãy lưu ở nơi an toàn. Muốn lưu lịch sử từng đợt, dùng Chốt đợt.'],
+  restore:['Khôi phục dữ liệu','Dữ liệu trong file JSON sẽ ghi đè đợt hiện tại và có thể thay cả tài khoản. Hãy sao lưu trước. Nếu chỉ muốn xem đợt cũ, chọn Quản lý đợt.'],
+  'reset-results':['Làm lại kết quả','Xóa kết quả, ảnh và các mã bổ sung thủ công của đợt đang làm. Tài sản gốc trở về Chưa kiểm. Muốn giữ kết quả để đối chiếu, hãy chốt đợt trước khi tạo đợt mới.'],
+  'export-xlsx':['Xuất báo cáo','Tải báo cáo Excel 11 trang tính của đợt đang kiểm kê. Xuất file vẫn cho phép tiếp tục kiểm kê. Để khóa kết quả, dùng Chốt đợt.'],
+  'add-user':['Tài khoản người dùng','Chọn vai trò khi tạo tài khoản, sau đó vào Bộ phận & Phân công để giao việc. Người kiểm ghi nhận kết quả, người xác nhận duyệt hoặc trả lại.'],
+  'add-dept':['Bộ phận và phân công','Thêm bộ phận thủ công hoặc nhập mã bộ phận từ Excel. Chọn Phân công tại từng bộ phận để giao người kiểm và người xác nhận.'],
+  'assign-dept':['Phân công','Chọn người kiểm và người xác nhận của bộ phận này rồi lưu. Có thể phân riêng từng tài sản trong phần chi tiết.'],
+  'save-assign-dept':['Lưu phân công','Áp dụng danh sách người kiểm và người xác nhận đã chọn cho bộ phận này trong đợt hiện tại.'],
+  'confirm-all':['Kiểm hàng loạt','Chỉ dùng khi đã đối chiếu thực tế tất cả mã còn lại trong bộ phận. Xử lý riêng các mã thiếu, hư hỏng hoặc điều chuyển trước.'],
+  'verify-all':['Duyệt hàng loạt','Duyệt cùng lúc các mã đang chờ mà bạn có quyền duyệt. Hãy trả lại các mã sai trước. Duyệt bộ phận không chốt toàn bộ đợt.'],
+  'approve-asset':['Duyệt tài sản','Xác nhận kết quả kiểm của mã này. Với tài sản điều chuyển, cả bên giao và bên nhận đều phải duyệt để hoàn tất.'],
+  'reject-asset':['Trả lại','Nhập lý do để người kiểm đối chiếu và gửi lại kết quả.'],
+  'receive-check-asset':['Xác nhận nhận','Ghi nhận tài sản đã đến bộ phận nhận. Vẫn cần người xác nhận duyệt ở đầu nhận.'],
+  'receive-approve-asset':['Duyệt nhận','Duyệt kết quả của bên nhận. Điều chuyển chỉ hoàn tất sau khi cả hai bên đã duyệt.'],
+  'reset-asset':['Hủy kết quả','Đưa mã này về trạng thái chưa kiểm để kiểm lại. Thao tác chỉ áp dụng cho tài sản đang mở.'],
+  'pick-old-asset':['Tra cứu mã cũ','Tìm tài sản đã có để điều chuyển hoặc dùng thông tin làm mẫu khi tạo mã mới.'],
+  'print-labels-menu':['In tem','Chọn bộ phận trước khi in tem QR. Kiểm tra mã tài sản trên bản xem trước.'],
+  scan:['Tự động xác nhận','Khi đã chọn bộ phận, quét mã có thể ghi nhận kiểm hoặc duyệt ngay theo quyền của bạn. Tắt tùy chọn này nếu muốn xem chi tiết trước.']
+};
+function guideButton(key){
+  return '<button type="button" class="actionGuide" data-guide="'+key+'" aria-label="Hướng dẫn '+esc(guides[key][0])+'" aria-expanded="false">?</button>';
+}
+function attachGuides(root){
+  hideGuide();
+  if(!root?.querySelectorAll) return;
+  const show=new Set(['period-list','period-close','period-new','period-create','period-diffexcel','save-session','template','backup','restore','reset-results','export-xlsx','confirm-all','verify-all','save-assign-dept','print-labels-menu','pick-old-asset','approve-asset','reject-asset','receive-check-asset','receive-approve-asset','reset-asset','period-excel']);
+  for(const el of root.querySelectorAll('button[data-action]')){
+    const key=el.dataset.action;
+    if(!guides[key] || el.closest('.guidedAction')) continue;
+    el.dataset.guide=key;
+    if(!show.has(key) || (key==='period-excel' && el.closest('.periodRow'))) continue;
+    const wrap=document.createElement('div');
+    wrap.className='guidedAction'+(el.classList.contains('block')?' guidedBlock':'');
+    if(el.style.marginTop){wrap.style.marginTop=el.style.marginTop;el.style.marginTop=''}
+    el.before(wrap); wrap.append(el); wrap.insertAdjacentHTML('beforeend',guideButton(key));
+  }
+  for(const [id,key] of [['roundCopy','inherit'],['autoConfirm','scan']]){
+    const label=root.querySelector('#'+id)?.closest('label');
+    if(label) label.insertAdjacentHTML('afterend',guideButton(key));
+  }
+}
+let activeGuide=null,guideBox=null,pinnedGuide=false,guideTimer;
+function hideGuide(){
+  clearTimeout(guideTimer);
+  if(activeGuide){
+    activeGuide.removeAttribute('aria-describedby');
+    if(activeGuide.classList.contains('actionGuide')) activeGuide.setAttribute('aria-expanded','false');
+  }
+  activeGuide=null;pinnedGuide=false;
+  if(guideBox) guideBox.hidden=true;
+}
+function openGuide(el,pin=false){
+  const data=guides[el.dataset.guide]; if(!data) return;
+  hideGuide();
+  if(!guideBox){
+    guideBox=document.createElement('div'); guideBox.className='actionHint';guideBox.id='actionHint';
+    guideBox.setAttribute('role','tooltip');document.body.append(guideBox);
+    guideBox.addEventListener('pointerenter',()=>clearTimeout(guideTimer));
+    guideBox.addEventListener('pointerleave',()=>{if(!pinnedGuide)hideGuide()});
+  }
+  activeGuide=el;pinnedGuide=pin;
+  guideBox.innerHTML='<strong>'+esc(data[0])+'</strong>'+esc(data[1]);
+  guideBox.hidden=false;
+  el.setAttribute('aria-describedby',guideBox.id);
+  if(el.classList.contains('actionGuide')) el.setAttribute('aria-expanded','true');
+  const r=el.getBoundingClientRect(),w=guideBox.offsetWidth,h=guideBox.offsetHeight;
+  guideBox.style.left=Math.max(10,Math.min(innerWidth-w-10,r.left+(r.width-w)/2))+'px';
+  guideBox.style.top=Math.max(8,r.top>=h+16?r.top-h-8:Math.min(innerHeight-h-8,r.bottom+8))+'px';
+}
+document.addEventListener('pointerover',e=>{
+  const el=e.target.closest('[data-guide]');
+  if(!el||e.pointerType!=='mouse'||pinnedGuide) return;
+  clearTimeout(guideTimer);
+  if(el!==activeGuide) openGuide(el);
+});
+document.addEventListener('pointerout',e=>{
+  if(!pinnedGuide&&activeGuide?.contains(e.target)) guideTimer=setTimeout(hideGuide,200);
+});
+document.addEventListener('focusin',e=>{
+  const el=e.target.closest('[data-guide]');
+  if(el && el.matches(':focus-visible') && activeGuide!==el) openGuide(el);
+  else if(activeGuide!==el) hideGuide();
+});
+document.addEventListener('click',e=>{
+  const el=e.target.closest('.actionGuide');
+  if(el){
+    hideImportGuides();
+    e.preventDefault();e.stopPropagation();
+    if(pinnedGuide&&activeGuide===el) hideGuide();else openGuide(el,true);
+  }else if(!guideBox?.contains(e.target)) hideGuide();
+},true);
+document.addEventListener('keydown',e=>{
+  if(activeGuide&&e.key==='Escape'){e.stopImmediatePropagation();hideGuide()}
+},true);
+document.addEventListener('scroll',e=>{if(e.target!==guideBox)hideGuide()},true);
+window.addEventListener('resize',hideGuide);

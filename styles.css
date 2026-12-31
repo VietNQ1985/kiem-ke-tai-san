@@ -362,3 +362,13 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 @media(hover:hover){.importControl:not(.dismissed):hover .importHint {display:block}}
 @media(max-width:700px){.grid2:has(> .importControl){grid-template-columns:1fr}}
 @media(min-width:701px){.importControl:first-child .importHint{left:0;right:auto}}
+
+.guidedAction{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%}
+.guidedBlock{display:flex;width:100%}
+.guidedAction>.btn{min-width:0;white-space:normal}
+.guidedBlock>.btn{flex:1}
+.actionGuide{display:inline-flex;justify-content:center;align-items:center;width:30px;height:30px;flex:none;cursor:help;vertical-align:middle;border:1px solid var(--primary);border-radius:50%;color:var(--primary);background:var(--primary-soft);font:bold 15px system-ui}
+.actionGuide[aria-expanded=true]{background:var(--primary);color:white}
+.actionHint{position:fixed;z-index:150;width:min(345px,calc(100vw - 20px));max-height:calc(100dvh - 16px);overflow:auto;border-radius:12px;padding:12px 15px;background:#172438;color:white;line-height:1.5;font-size:14px;box-shadow:0 6px 22px #0004;box-sizing:border-box}
+.actionHint strong{display:block;color:#bfdbfe;margin-bottom:4px}
+@media(max-width:560px){.grid2:has(>.guidedAction){grid-template-columns:1fr}.row:has(>.guidedAction){flex-wrap:wrap}.actionGuide{width:34px;height:34px}}
