@@ -120,7 +120,7 @@ function saveLocal() {
 }
 function save() { saveLocal(); cloudSync(); }
 function loadAuth() { try { return JSON.parse(localStorage.getItem(AUTH_KEY)); } catch { return null; } }
-function saveAuth(a) { authSession = a; if (a) localStorage.setItem(AUTH_KEY, JSON.stringify(a)); else localStorage.removeItem(AUTH_KEY); }
+function saveAuth(a) { moneySession = null; authSession = a; if (a) localStorage.setItem(AUTH_KEY, JSON.stringify(a)); else localStorage.removeItem(AUTH_KEY); }
 
 /* ---------------- Users & Permissions ---------------- */
 function currentUser() {
@@ -320,6 +320,10 @@ function updateCloudBadge() {
 }
 let remoteTimer;
 function remoteRender() {
+  if ($('#moneyBox')) {
+    const item = editing && findAsset(editing.code);
+    if (!item?.money || !mayReadMoney(item)) { moneySession = null; closeModal(); }
+  }
   clearTimeout(remoteTimer);
   remoteTimer = setTimeout(() => {
     saveLocal();
@@ -910,7 +914,7 @@ function viewSettings() {
   </div>
   <div class="card">
     <h3>Nhập danh sách tài sản (Excel / CSV)</h3>
-    <p class="muted" style="margin-top:0">Hỗ trợ trực tiếp file Báo cáo danh mục TSCĐ của công ty hoặc file Excel/CSV có cột: <b>Mã tài sản, Mã tài sản - HC, Mã tài sản - Lab, Tên tài sản, Loại tài sản, Số lượng, Ngày mua, Mã bộ phận</b>.</p>
+    <p class="muted" style="margin-top:0">Hỗ trợ trực tiếp file Báo cáo danh mục TSCĐ của công ty hoặc file Excel/CSV có cột: <b>Mã tài sản, Mã tài sản - HC, Mã tài sản - Lab, Tên tài sản, Loại tài sản, Số lượng, Ngày mua, Mã bộ phận, Nguyên giá, Giá trị còn lại</b>. Hai cột tiền dùng số nguyên VNĐ. Người được phân công duyệt mở khóa trong chi tiết tài sản.</p>
     ${window.SEED_CATALOG ? '<button class="btn block blue" data-action="load-catalog" style="margin-bottom:8px">📥 Nạp danh mục Tentamus (258 TSCĐ · 31 bộ phận)</button>' : ''}
     <button class="btn block" data-action="template">📄 Tải file Excel mẫu</button>
     <div class="grid2" style="margin-top:8px">
@@ -999,6 +1003,7 @@ function openAsset(code) {
       <dt>Vị trí</dt><dd>${esc(a.location) || '—'}</dd>
       <dt>SL sổ sách</dt><dd>${a.qty} ${esc(a.unit)}</dd>
     </dl>
+    ${a.money && mayReadMoney(a) ? '<div id="moneyBox" class="card"></div>' : ""}
     ${verifyBlock}
     ${receiveBlock}
     ${canChk ? `
@@ -1046,6 +1051,7 @@ function openAsset(code) {
     ${a.isNew && (isAdmin() || canChk) ? '<button class="btn block red" data-action="delete-asset" style="margin-top:8px">🗑️ Xoá mã bổ sung</button>' : ''}
     ${a.history.length ? `<label class="lbl">Lịch sử</label>${a.history.slice(-8).reverse().map(h => `<div class="history">${fmtTime(h.t)} · <b>${esc(h.by)}</b>: ${esc(h.text)}</div>`).join('')}` : ''}
   `);
+  if (a.money && mayReadMoney(a)) displayMoney(a);
   if (a.hasPhoto && !a.photo && cloudConfigured()) {
     window.Cloud.getPhoto(a.code).then(data => {
       const ld = $('#photoLoading'); if (ld) ld.remove();
@@ -1386,7 +1392,84 @@ function handleCode(code) {
 }
 
 /* ---------------- Excel import / export ---------------- */
+function readVnd(value, code) {
+  let s = String(value ?? '').trim().replace(/\s*(?:đ|₫|vnd)$/i, '').trim();
+  if (!s) return null;
+  if (/^\d{1,3}([., ])\d{3}(?:\1\d{3})*$/.test(s)) s = s.replace(/[., ]/g,'');
+  if (!/^\d+$/.test(s) || !Number.isSafeInteger(Number(s))) throw Error('Số tiền không hợp lệ tại mã ' + code + '. Dùng số nguyên VNĐ.');
+  return Number(s);
+}
+function mayReadMoney(a) {
+  const u = currentUser();
+  return !!u && ['admin','verifier','both'].includes(u.role) &&
+    [a.dept, a.status === 'transfer' && a.toDept].some(id => id && deptById(id)?.verifiers?.includes(u.id));
+}
+const bytes64 = b => btoa(String.fromCharCode(...new Uint8Array(b)));
+const from64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const utf = s => new TextEncoder().encode(s);
+async function moneyKey(password, salt) {
+  const raw = await crypto.subtle.importKey('raw', utf(password), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2', hash:'SHA-256', iterations:600000, salt:from64(salt)}, raw,
+    {name:'AES-GCM', length:256}, false, ['encrypt','decrypt']);
+}
+async function sealMoney(key,salt,code,values) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:utf(code)},key,utf(JSON.stringify(values)));
+  return {salt,iv:bytes64(iv),data:bytes64(data)};
+}
+async function openMoney(key,a) {
+  const data = await crypto.subtle.decrypt({name:'AES-GCM',iv:from64(a.money.iv),additionalData:utf(a.code)},key,from64(a.money.data));
+  return JSON.parse(new TextDecoder().decode(data));
+}
+let moneySession;
+function askMoneyPassword() {
+  return new Promise(resolve => {
+    const dialog = document.createElement('dialog');
+    dialog.style.cssText = 'border:0;border-radius:16px;width:min(92vw,420px);padding:22px';
+    dialog.innerHTML = `<form><h3>Mật khẩu kế toán</h3><p>Đặt mật khẩu riêng cho file này, tối thiểu 12 ký tự. Chỉ chia sẻ với người duyệt. Nếu quên, cần nhập lại file gốc.</p>
+      <input class="input" type="password" autocomplete="new-password" required minlength="12" placeholder="Mật khẩu kế toán">
+      <input class="input" type="password" autocomplete="new-password" required placeholder="Nhập lại mật khẩu">
+      <p role="alert"></p><button type="button" class="btn">Hủy</button> <button class="btn primary">Mã hóa và nhập</button></form>`;
+    document.body.append(dialog);
+    dialog.onclose = () => {dialog.remove();resolve(null)};
+    dialog.querySelector('button').onclick = () => dialog.close();
+    dialog.querySelector('form').onsubmit = e => {
+      e.preventDefault();
+      const [a,b] = dialog.querySelectorAll('input');
+      if (a.value !== b.value || a.value.trim().length < 12) {
+        dialog.querySelector('[role=alert]').textContent = 'Cần ít nhất 12 ký tự và hai mật khẩu trùng nhau.'; return;
+      }
+      resolve(a.value); dialog.close();
+    };
+    dialog.showModal();
+  });
+}
+async function displayMoney(a) {
+  const box = $('#moneyBox');
+  if (!box || !mayReadMoney(a)) return;
+  const owner = currentUser().id;
+  const reveal = async key => {
+    const values = await openMoney(key,a);
+    if (!box.isConnected || !mayReadMoney(a) || owner !== currentUser().id) return;
+    moneySession = {owner,key,salt:a.money.salt};
+    const fmt = n => n == null ? '—' : Number(n).toLocaleString('vi-VN') + ' ₫';
+    box.innerHTML = '<dl><dt>Nguyên giá</dt><dd>'+fmt(values[0])+'</dd><dt>Giá trị còn lại</dt><dd>'+fmt(values[1])+'</dd></dl><button type="button" class="btn sm">Khóa lại</button>';
+    box.querySelector('button').onclick = () => {moneySession=null;displayMoney(a)};
+  };
+  if (moneySession?.owner === owner && moneySession.salt === a.money.salt) {
+    try {await reveal(moneySession.key);return} catch {moneySession=null}
+  }
+  box.innerHTML = '<label class="lbl">Giá trị tài sản · Kế toán</label><input type="password" class="input" autocomplete="off" placeholder="Mật khẩu kế toán"><button type="button" class="btn">Mở khóa</button>';
+  box.querySelector('button').onclick = async () => {
+    const input = box.querySelector('input');
+    try {await reveal(await moneyKey(input.value,a.money.salt))} catch {toast('Sai mật khẩu hoặc dữ liệu không hợp lệ')}
+    input.value='';
+  };
+}
+
 const COLS = {
+  cost: ['nguyen gia','nguyen gia (vnd)','nguyen gia (vnđ)','nguyen gia ts','nguyen gia tscd'],
+  residual: ['gia tri con lai','gtcl','gia tri con lai (vnd)','gia tri con lai (vnđ)'],
   code: ['ma tai san', 'ma ts', 'ma', 'code', 'so the'],
   codeHC: ['ma tai san - hc', 'ma ts - hc', 'ma hc'],
   codeLab: ['ma tai san - lab', 'ma ts - lab', 'ma lab'],
@@ -1410,7 +1493,7 @@ function importExcel(replace) {
   if (!window.XLSX) { toast('Chưa tải được thư viện Excel (cần mạng)'); return; }
   pickFile('.xlsx,.xls,.csv', async f => {
     try {
-      const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
+      const wb = XLSX.read(await f.arrayBuffer(), { type: 'array', raw: /\.csv$/i.test(f.name) });
       const raw = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' });
       // Tự tìm dòng tiêu đề (hỗ trợ cả file báo cáo có tên công ty ở đầu)
       let hdrIdx = raw.findIndex(r => Array.isArray(r) && r.some(c => COLS.code.includes(norm(c))) && r.some(c => COLS.name.includes(norm(c))));
@@ -1428,7 +1511,26 @@ function importExcel(replace) {
       });
       if (!dataRows.length) { toast('File không có dữ liệu tài sản'); return; }
       if (replace && !confirm(`Thay thế toàn bộ ${state.assets.length} tài sản hiện có bằng ${dataRows.length} dòng trong file?`)) return;
-      if (replace) { state.assets = []; state.departments = []; }
+      if (!isAdmin()) return;
+      const owner = currentUser().id;
+      const amounts = new Map();
+      const seen = new Set();
+      for (const row of dataRows) {
+        const code = String(row[map.code]).trim();
+        if (seen.has(code) || (!replace && findAsset(code))) continue;
+        seen.add(code);
+        const pair = [readVnd(row[map.cost],code), readVnd(row[map.residual],code)];
+        if (pair.some(v => v !== null)) amounts.set(code,pair);
+      }
+      if (amounts.size) {
+        const password = await askMoneyPassword();
+        if (!password) return;
+        const salt = bytes64(crypto.getRandomValues(new Uint8Array(16)));
+        const key = await moneyKey(password,salt);
+        for (const [code,pair] of amounts) amounts.set(code, await sealMoney(key,salt,code,pair));
+      }
+      if (!isAdmin() || currentUser().id !== owner) return;
+      if (replace) state.assets = [];
       let added = 0, skipped = 0;
       dataRows.forEach(r => {
         const code = String(r[map.code]).trim();
@@ -1449,6 +1551,7 @@ function importExcel(replace) {
           location: map.location != null ? String(r[map.location] ?? '').trim() : '',
           note: map.note != null ? String(r[map.note] ?? '').trim() : '',
         }));
+        if (amounts.has(code)) state.assets.at(-1).money = amounts.get(code);
         added++;
       });
       state.isSample = false; ui.dept = null;
@@ -1461,10 +1564,10 @@ function importExcel(replace) {
 function downloadTemplate() {
   if (!window.XLSX) { toast('Chưa tải được thư viện Excel'); return; }
   const data = [
-    { 'Mã tài sản': 'AL.2507.001', 'Mã tài sản - HC': 'AL.2507.001', 'Mã tài sản - Lab': 'HC/EQ/ISO01.09', 'Tên tài sản': 'Máy nghiền bi', 'Loại tài sản': 'TSCD01', 'Số lượng': 1, 'Ngày mua': '2025-07-04', 'Mã bộ phận': 'SG-LSG-DV', 'Vị trí': '', 'Ghi chú': '' },
+    { 'Mã tài sản': 'AL.2507.001', 'Mã tài sản - HC': 'AL.2507.001', 'Mã tài sản - Lab': 'HC/EQ/ISO01.09', 'Tên tài sản': 'Máy nghiền bi', 'Loại tài sản': 'TSCD01', 'Số lượng': 1, 'Ngày mua': '2025-07-04', 'Mã bộ phận': 'SG-LSG-DV', 'Nguyên giá': 12000000, 'Giá trị còn lại': 8000000, 'Vị trí': '', 'Ghi chú': '' },
   ];
   const wb = XLSX.utils.book_new(); const ws = XLSX.utils.json_to_sheet(data);
-  ws['!cols'] = [16, 16, 18, 32, 12, 10, 12, 16, 14, 20].map(w => ({ wch: w }));
+  ws['!cols'] = [16, 16, 18, 32, 12, 10, 12, 16, 19, 21, 14, 20].map(w => ({ wch: w }));
   XLSX.utils.book_append_sheet(wb, ws, 'DanhMucTSCD');
   XLSX.writeFile(wb, 'mau_danh_muc_tai_san.xlsx');
 }
